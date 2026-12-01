@@ -444,7 +444,9 @@ async function init() {
   settings = await getSettings();
   applyTheme(settings.theme);
 
-  const id = new URLSearchParams(location.search).get('id');
+  const searchParams = new URLSearchParams(location.search);
+  const id = searchParams.get('id');
+  const shouldAutoSave = searchParams.get('autosave') === '1';
   if (!id) {
     showToast('No video selected — opening Local Library.');
     setTimeout(() => { location.href = chrome.runtime.getURL('library/library.html'); }, 1100);
@@ -674,6 +676,28 @@ async function init() {
   window.addEventListener('beforeunload', () => {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
   });
+
+  if (shouldAutoSave) {
+    history.replaceState(null, '', `?id=${encodeURIComponent(id)}`);
+    if (settings?.autoDownloadRecording !== false) {
+      const ext = (record.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
+      const title = record.title || 'Screen Recording';
+      const filename = buildFilename(settings?.filenameTemplate, ext, { title });
+      const res = await saveVideoBlobSafely({
+        blob: record.blob,
+        filename,
+        category: 'video',
+        title,
+        mimeType: record.mimeType || ''
+      });
+      if (res.ok) {
+        record.lastSavedPath = res.fullPath;
+        record.lastDownloadId = res.downloadId;
+        updateSaveLocationDisplay(res);
+        showToast(`Saved recording to: ${res.fullPath || res.fileName}`);
+      }
+    }
+  }
 }
 
 init();

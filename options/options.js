@@ -240,6 +240,7 @@ function populateForm(s) {
   $('opt-save-mode').value = s.saveMode || 'downloads';
   $('opt-dl-subfolder').value = s.downloadSubfolder ?? 'YasinScreenshot';
   $('opt-folder-org').value = s.folderOrganization || 'type';
+  $('opt-auto-dl-rec').checked = s.autoDownloadRecording !== false;
 
   $('opt-rec-mode').value = s.recordMode || 'desktop';
   $('opt-rec-tab-scope').value = s.recordTabScope || 'tab-only';
@@ -340,6 +341,7 @@ async function init() {
   });
   bind('opt-dl-subfolder', 'downloadSubfolder', (v) => sanitizeSubfolder(v), (_v, s) => updateFilenamePreview(s));
   bind('opt-folder-org', 'folderOrganization', (v) => v, (_v, s) => updateFilenamePreview(s));
+  bind('opt-auto-dl-rec', 'autoDownloadRecording');
 
   $('btn-pick-custom-folder').addEventListener('click', async () => {
     try {

@@ -645,7 +645,7 @@ async function startRecording(desktopPick = null) {
             thumbnailDataUrl: thumbDataUrl
           });
 
-          location.href = chrome.runtime.getURL(`video_editor/video_editor.html?id=${encodeURIComponent(saved.id)}`);
+          location.href = chrome.runtime.getURL(`video_editor/video_editor.html?id=${encodeURIComponent(saved.id)}&autosave=1`);
         };
 
         candidate.start(1000);

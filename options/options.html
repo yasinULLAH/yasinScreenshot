@@ -140,8 +140,8 @@
 
         <label class="setting-row toggle">
           <div>
-            <strong>Auto-Download Screenshots</strong>
-            <p>Automatically save screenshots to your Downloads folder without clicking Download.</p>
+            <strong>Auto-Save Captured Screenshots to Local Folder</strong>
+            <p>Automatically write every newly captured screenshot to your configured Save Location (Downloads/YasinScreenshot or Custom PC Folder).</p>
           </div>
           <input type="checkbox" id="opt-auto-dl">
         </label>
@@ -403,6 +403,14 @@
         </div>
 
         <div class="preview-pill">Save Path Preview: <code id="save-path-preview">Downloads/YasinScreenshot/Screenshots/yasin-screenshot.png</code></div>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Auto-Save Finished Screen Recordings to Local Folder</strong>
+            <p>Automatically export finished recordings to your configured Save Location right when recording stops.</p>
+          </div>
+          <input type="checkbox" id="opt-auto-dl-rec">
+        </label>
 
         <div class="custom-folder-box" id="custom-folder-box">
           <div class="custom-folder-meta">

@@ -2099,7 +2099,7 @@ async function init() {
         copyToClipboard();
       }
       if (settings.autoDownloadScreenshot) {
-        exportImage(settings.imageFormat === 'jpeg' ? 'jpg' : (settings.imageFormat || 'png'));
+        await exportImage(settings.imageFormat === 'jpeg' ? 'jpg' : (settings.imageFormat || 'png'));
       }
     } else {
       $('empty-dropzone').classList.remove('hidden');

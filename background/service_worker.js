@@ -1040,7 +1040,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await closeOffscreenDocument();
           if (!msg.discarded && msg.captureId) {
             await chrome.tabs.create({
-              url: chrome.runtime.getURL(`video_editor/video_editor.html?id=${encodeURIComponent(msg.captureId)}`)
+              url: chrome.runtime.getURL(`video_editor/video_editor.html?id=${encodeURIComponent(msg.captureId)}&autosave=1`)
             });
           } else if (msg.discarded) {
             notifyUser('Yasin Screenshot', 'Recording discarded.');

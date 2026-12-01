@@ -19,7 +19,7 @@ const ctx = canvas.getContext('2d');
 const STICKERS = ['✅', '❌', '⚠️', '🐛', '🔥', '⭐', '👍', '👇', '👉', '🔒', '📌', '💡', '✨', '🎯', '🚀', '💬'];
 
 let settings = null;
-let captureMeta = { id: null, title: 'Untitled Screenshot', url: '', capturedAt: Date.now() };
+let captureMeta = { id: null, title: 'Untitled Screenshot', url: '', capturedAt: Date.now(), starred: false, tags: [] };
 
 // Base image stored as an offscreen HTMLCanvasElement
 let baseCanvas = document.createElement('canvas');
@@ -230,11 +230,13 @@ async function stitchFullPage(payload) {
 async function cropIncomingImage(payload) {
   const img = await loadImageEl(payload.dataUrl);
   const dpr = payload.dpr || 1;
+  const scaleX = payload.vw > 0 ? img.width / payload.vw : dpr;
+  const scaleY = payload.vh > 0 ? img.height / payload.vh : dpr;
   const r = payload.rect;
-  const sx = Math.max(0, Math.round(r.x * dpr));
-  const sy = Math.max(0, Math.round(r.y * dpr));
-  const sw = Math.max(1, Math.min(img.width - sx, Math.round(r.w * dpr)));
-  const sh = Math.max(1, Math.min(img.height - sy, Math.round(r.h * dpr)));
+  const sx = Math.max(0, Math.round(r.x * scaleX));
+  const sy = Math.max(0, Math.round(r.y * scaleY));
+  const sw = Math.max(1, Math.min(img.width - sx, Math.round(r.w * scaleX)));
+  const sh = Math.max(1, Math.min(img.height - sy, Math.round(r.h * scaleY)));
 
   const out = document.createElement('canvas');
   out.width = sw;
@@ -539,21 +541,24 @@ function drawAnnotation(c, ann, offX, offY) {
       if (w < 2 || h < 2) break;
       c.restore();
       c.save();
-      const absX = x + offX;
-      const absY = y + offY;
+      const absX = Math.max(0, Math.floor(x + offX));
+      const absY = Math.max(0, Math.floor(y + offY));
+      const cw = Math.min(c.canvas.width - absX, Math.round(x + offX + w - absX));
+      const ch = Math.min(c.canvas.height - absY, Math.round(y + offY + h - absY));
+      if (cw < 2 || ch < 2) break;
       if (ann.blurMode === 'blackout') {
         c.fillStyle = '#0f172a';
-        c.fillRect(absX, absY, w, h);
+        c.fillRect(absX, absY, cw, ch);
       } else if (ann.blurMode === 'blur') {
         const tmp = document.createElement('canvas');
-        tmp.width = Math.max(1, Math.round(w));
-        tmp.height = Math.max(1, Math.round(h));
+        tmp.width = Math.max(1, cw);
+        tmp.height = Math.max(1, ch);
         const tCtx = tmp.getContext('2d');
         tCtx.filter = `blur(${Math.max(4, Math.round((ann.strength || 14) * 0.7))}px)`;
-        tCtx.drawImage(c.canvas, absX, absY, w, h, 0, 0, tmp.width, tmp.height);
-        c.drawImage(tmp, absX, absY, w, h);
+        tCtx.drawImage(c.canvas, absX, absY, cw, ch, 0, 0, tmp.width, tmp.height);
+        c.drawImage(tmp, absX, absY, cw, ch);
       } else {
-        applyPixelateRegion(c, absX, absY, w, h, ann.strength || 14);
+        applyPixelateRegion(c, absX, absY, cw, ch, ann.strength || 14);
       }
       break;
     }
@@ -596,9 +601,13 @@ function drawAnnotation(c, ann, offX, offY) {
       c.clip();
       const srcW = (r * 2) / mag;
       const srcH = (r * 2) / mag;
-      const sx = cx - srcW / 2;
-      const sy = cy - srcH / 2;
-      c.drawImage(baseCanvas, sx, sy, srcW, srcH, cx - r, cy - r, r * 2, r * 2);
+      const rawSx = cx - srcW / 2;
+      const rawSy = cy - srcH / 2;
+      const sx = Math.max(0, Math.min(baseCanvas.width - srcW, rawSx));
+      const sy = Math.max(0, Math.min(baseCanvas.height - srcH, rawSy));
+      const sw = Math.min(srcW, baseCanvas.width);
+      const sh = Math.min(srcH, baseCanvas.height);
+      c.drawImage(baseCanvas, sx, sy, sw, sh, cx - r, cy - r, r * 2, r * 2);
       c.restore();
 
       // Lens border ring
@@ -1136,12 +1145,11 @@ canvas.addEventListener('pointermove', (e) => {
       const [aw, ah] = aspect.split(':').map(Number);
       h = Math.sign(h || 1) * Math.abs(w) * (ah / aw);
     }
-    cropRect = {
-      x: Math.max(0, Math.min(startPt.x, startPt.x + w)),
-      y: Math.max(0, Math.min(startPt.y, startPt.y + h)),
-      w: Math.min(baseCanvas.width, Math.abs(w)),
-      h: Math.min(baseCanvas.height, Math.abs(h))
-    };
+    const rx = Math.max(0, Math.min(startPt.x, startPt.x + w));
+    const ry = Math.max(0, Math.min(startPt.y, startPt.y + h));
+    const rw = Math.min(baseCanvas.width - rx, Math.abs(w));
+    const rh = Math.min(baseCanvas.height - ry, Math.abs(h));
+    cropRect = { x: rx, y: ry, w: Math.max(0, rw), h: Math.max(0, rh) };
     render();
     return;
   }
@@ -1171,7 +1179,9 @@ canvas.addEventListener('pointermove', (e) => {
     if (!ann) return;
     const dx = pt.x - startPt.x;
     const dy = pt.y - startPt.y;
-    if (ann.w !== undefined && ann.h !== undefined) {
+    if (ann.type === 'text') {
+      ann.fontSize = Math.max(12, Math.min(120, Math.round((moveOrig.fontSize || 24) + dy * 0.5)));
+    } else if (ann.w !== undefined && ann.h !== undefined) {
       ann.w = Math.max(16, Math.abs(moveOrig.w) + dx);
       ann.h = Math.max(16, Math.abs(moveOrig.h) + dy);
     } else if (ann.x2 !== undefined) {
@@ -1478,6 +1488,8 @@ async function saveToLibrary(silent = false) {
     width: out.width,
     height: out.height,
     mimeType: 'image/png',
+    starred: Boolean(captureMeta.starred),
+    tags: Array.isArray(captureMeta.tags) ? captureMeta.tags : [],
     blob,
     thumbnailDataUrl
   });
@@ -1827,6 +1839,20 @@ function bindUI() {
         else if (ann.x2 !== undefined) { ann.x += dx; ann.y += dy; ann.x2 += dx; ann.y2 += dy; }
         else { ann.x += dx; ann.y += dy; }
       }, true);
+    } else if (e.key === 'Escape') {
+      if (currentTool === 'crop') {
+        cropRect = null;
+        setTool('select');
+      } else if (selectedId) {
+        selectedId = null;
+        render();
+      }
+    } else if (!mod && (e.key === '+' || e.key === '=')) {
+      setZoom(zoom + 0.15);
+    } else if (!mod && e.key === '-') {
+      setZoom(zoom - 0.15);
+    } else if (!mod && e.key === '0') {
+      fitToScreen();
     } else if (!mod) {
       const map = {
         v: 'select', c: 'crop', p: 'pen', h: 'highlighter',
@@ -1888,7 +1914,14 @@ async function init() {
   } else if (captureId) {
     const item = await getCapture(captureId);
     if (item && item.blob) {
-      captureMeta = { id: item.id, title: item.title, url: item.url, capturedAt: item.createdAt };
+      captureMeta = {
+        id: item.id,
+        title: item.title,
+        url: item.url,
+        capturedAt: item.createdAt,
+        starred: Boolean(item.starred),
+        tags: Array.isArray(item.tags) ? item.tags : []
+      };
       $('doc-title').value = item.title;
       const url = URL.createObjectURL(item.blob);
       await loadFromImageUrl(url);

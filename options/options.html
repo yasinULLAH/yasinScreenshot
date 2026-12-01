@@ -212,6 +212,30 @@
         <h2>Screen Recorder Defaults</h2>
         <div class="setting-row">
           <div>
+            <strong>Default Recording Mode</strong>
+            <p>Choose which capture source opens selected by default in the Record tab.</p>
+          </div>
+          <select id="opt-rec-mode">
+            <option value="desktop">Desktop / Window</option>
+            <option value="tab">This Tab</option>
+            <option value="area">Custom Area</option>
+            <option value="camera">Camera Only</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Default This Tab Scope</strong>
+            <p>Choose whether This Tab mode records only the tab or includes dialog windows &amp; opened tabs.</p>
+          </div>
+          <select id="opt-rec-tab-scope">
+            <option value="tab-only">This Tab Only</option>
+            <option value="tab-and-dialogs">Tab + Dialogs &amp; Opened Tabs</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
             <strong>Default Video Resolution</strong>
             <p>720p, 1080p Full HD, or 4K Ultra HD — all 100% free.</p>
           </div>
@@ -238,6 +262,43 @@
             </select>
           </div>
         </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Recording Countdown</strong>
+            <p>Countdown timer shown before video recording begins.</p>
+          </div>
+          <select id="opt-rec-countdown">
+            <option value="0">Off (Instant)</option>
+            <option value="3">3 seconds</option>
+            <option value="5">5 seconds</option>
+            <option value="10">10 seconds</option>
+          </select>
+        </div>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Record Microphone Audio by Default</strong>
+            <p>Include microphone narration when starting a new recording.</p>
+          </div>
+          <input type="checkbox" id="opt-rec-mic">
+        </label>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Record System / Tab Audio by Default</strong>
+            <p>Include browser tab or system audio when available.</p>
+          </div>
+          <input type="checkbox" id="opt-rec-sys-audio">
+        </label>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Embed Webcam Overlay (PiP) by Default</strong>
+            <p>Overlay your webcam feed in a corner during screen recordings.</p>
+          </div>
+          <input type="checkbox" id="opt-rec-webcam">
+        </label>
 
         <div class="setting-row">
           <div>

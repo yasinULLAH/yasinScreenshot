@@ -194,9 +194,9 @@
       }
 
       if (act === 'edit') {
-        chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: 'edit', rect: finalRect, dpr });
+        chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: 'edit', rect: finalRect, dpr, vw, vh });
       } else if (act === 'copy' || act === 'download') {
-        const res = await chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: act, rect: finalRect, dpr });
+        const res = await chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: act, rect: finalRect, dpr, vw, vh });
         if (res && res.ok && res.dataUrl) {
           const canvas = await cropDataUrl(res.dataUrl, finalRect);
           if (act === 'copy') {

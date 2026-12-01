@@ -423,7 +423,7 @@ html, body {
 }
 
 @media print {
-  .editor-topbar, .property-bar, .beautify-bar, .tool-dock, .toast {
+  .editor-topbar, .property-bar, .beautify-bar, .tool-dock, .toast, .empty-dropzone, .inline-text-editor, .modal-backdrop {
     display: none !important;
   }
   .canvas-stage {
@@ -433,5 +433,11 @@ html, body {
   }
   .canvas-wrapper {
     box-shadow: none;
+  }
+  #main-canvas {
+    width: auto !important;
+    height: auto !important;
+    max-width: 100% !important;
+    max-height: 100vh !important;
   }
 }

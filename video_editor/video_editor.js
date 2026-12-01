@@ -19,6 +19,31 @@ let record = null;
 let videoUrl = null;
 let totalDuration = 0;
 let activeTrimStopHandler = null;
+let trimInitialized = false;
+
+function seekVideo(vid, targetSec) {
+  return new Promise((resolve) => {
+    const dur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : totalDuration;
+    const clamped = Math.max(0, Math.min(Math.max(0, dur - 0.01), targetSec));
+    if (Math.abs((vid.currentTime || 0) - clamped) < 0.005) {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      vid.removeEventListener('seeked', done);
+      vid.removeEventListener('error', done);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, 1200);
+    vid.addEventListener('seeked', done, { once: true });
+    vid.addEventListener('error', done, { once: true });
+    vid.currentTime = clamped;
+  });
+}
 
 function showToast(msg) {
   const el = $('toast');
@@ -73,9 +98,13 @@ function updateOverlayPreview() {
   prev.classList.remove('hidden');
 }
 
-function pickMime(format) {
-  const mp4 = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'];
-  const webm = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+function pickMime(format, hasAudio = true) {
+  const mp4Audio = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=h264,aac', 'video/mp4'];
+  const mp4Video = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=h264', 'video/mp4'];
+  const webmAudio = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const webmVideo = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const mp4 = hasAudio ? mp4Audio : mp4Video;
+  const webm = hasAudio ? webmAudio : webmVideo;
   const list = format === 'mp4' ? [...mp4, ...webm] : [...webm, ...mp4];
   for (const m of list) {
     if (MediaRecorder.isTypeSupported(m)) return m;
@@ -142,8 +171,7 @@ async function exportAnimatedGif(startSec, endSec, overlayText, overlayPos, addT
   const frames = [];
   for (let i = 0; i < frameCount; i++) {
     const t = startSec + (i / frameCount) * (endSec - startSec);
-    srcVid.currentTime = Math.min(totalDuration - 0.02, Math.max(0, t));
-    await new Promise((res) => { srcVid.onseeked = res; });
+    await seekVideo(srcVid, Math.min(totalDuration - 0.02, Math.max(0, t)));
 
     ctx.drawImage(srcVid, 0, 0, w, h);
     drawVideoOverlays(ctx, w, h, t - startSec, overlayText, overlayPos, addTs);
@@ -234,17 +262,33 @@ async function exportTrimmedClip() {
       }
     }
 
-    const mimeType = pickMime(format);
-    const rec = new MediaRecorder(outStream, { mimeType, videoBitsPerSecond: 6_000_000 });
+    const hasOutAudio = outStream.getAudioTracks().length > 0;
+    const bestMime = pickMime(format, hasOutAudio);
+    const recAttempts = [
+      { mimeType: bestMime, videoBitsPerSecond: 6_000_000 },
+      { mimeType: bestMime },
+      { mimeType: 'video/webm' },
+      {}
+    ];
+    let rec = null;
+    let mimeType = bestMime;
+    for (const opts of recAttempts) {
+      try {
+        rec = Object.keys(opts).length > 0 ? new MediaRecorder(outStream, opts) : new MediaRecorder(outStream);
+        mimeType = rec.mimeType || opts.mimeType || bestMime || 'video/webm';
+        break;
+      } catch {}
+    }
+    if (!rec) throw new Error('Could not initialize MediaRecorder for export.');
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
 
-    const donePromise = new Promise((resolve) => {
+    const donePromise = new Promise((resolve, reject) => {
       rec.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+      rec.onerror = (ev) => reject(ev?.error || new Error('MediaRecorder error during export.'));
     });
 
-    srcVid.currentTime = startSec;
-    await new Promise((res) => { srcVid.onseeked = res; });
+    await seekVideo(srcVid, startSec);
 
     rec.start(250);
     await srcVid.play();
@@ -316,11 +360,16 @@ async function grabCurrentFrame() {
 
 function applyResolvedDuration(dur) {
   if (!Number.isFinite(dur) || dur <= 0) return;
+  const prevTotal = totalDuration;
   totalDuration = dur;
   $('trim-start').max = String(totalDuration);
   $('trim-end').max = String(totalDuration);
-  if (Number($('trim-end').value) > totalDuration || Number($('trim-end').value) === 100) {
+  if (!trimInitialized || Number($('trim-end').value) > totalDuration || Math.abs(Number($('trim-end').value) - prevTotal) < 0.25) {
     $('trim-end').value = String(totalDuration);
+    trimInitialized = true;
+  }
+  if (Number($('trim-start').value) >= Number($('trim-end').value)) {
+    $('trim-start').value = '0';
   }
   $('video-meta').textContent = `${formatDuration(totalDuration)} • ${formatBytes(record.size || record.blob.size)}`;
   updateTrimLabels();
@@ -470,14 +519,29 @@ async function init() {
     location.href = chrome.runtime.getURL('library/library.html');
   });
 
-  // Keyboard shortcuts (I = Set In, O = Set Out, Left/Right = step 0.5s)
+  $('timeline-track').addEventListener('pointerdown', (e) => {
+    if (totalDuration <= 0) return;
+    const rect = $('timeline-track').getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    videoEl.currentTime = ratio * totalDuration;
+    updateVisualTimeline();
+  });
+
   window.addEventListener('keydown', (e) => {
-    if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') return;
+    if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'SELECT') return;
     const k = e.key.toLowerCase();
-    if (k === 'i') setInAtPlayhead();
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (videoEl.paused) videoEl.play().catch(() => {});
+      else videoEl.pause();
+    } else if (k === 'i') setInAtPlayhead();
     else if (k === 'o') setOutAtPlayhead();
     else if (e.key === 'ArrowLeft') { e.preventDefault(); videoEl.currentTime = Math.max(0, videoEl.currentTime - 0.5); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); videoEl.currentTime = Math.min(totalDuration, videoEl.currentTime + 0.5); }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
   });
 }
 

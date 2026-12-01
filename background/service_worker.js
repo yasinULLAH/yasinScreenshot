@@ -153,11 +153,13 @@ function setupContextMenus() {
 chrome.runtime.onInstalled.addListener(() => {
   setupContextMenus();
   pruneOldStaging();
+  updateRecordingBadge(false);
 });
 
 chrome.runtime.onStartup.addListener(() => {
   setupContextMenus();
   pruneOldStaging();
+  updateRecordingBadge(false);
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -905,6 +907,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             dataUrl,
             rect: msg.rect,
             dpr: msg.dpr || 1,
+            vw: msg.vw || 0,
+            vh: msg.vh || 0,
             title: tab.title || 'Selected Area Capture',
             url: tab.url || '',
             capturedAt: Date.now()

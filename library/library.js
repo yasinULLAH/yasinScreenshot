@@ -130,6 +130,12 @@ async function refreshLibrary() {
   });
 
   visibleItemIds = items.map((x) => x.id);
+  const existingSet = new Set(visibleItemIds);
+  for (const sid of [...selectedIds]) {
+    if (!existingSet.has(sid) && currentFilter === 'all' && !currentTag && !$('search-input').value.trim()) {
+      selectedIds.delete(sid);
+    }
+  }
   const grid = $('cards-grid');
   grid.innerHTML = '';
 
@@ -244,12 +250,15 @@ async function generateVideoThumbnail(file) {
     v.muted = true;
     v.playsInline = true;
     v.src = url;
-    const done = (res) => { URL.revokeObjectURL(url); resolve(res); };
-    v.onloadedmetadata = () => {
-      const targetT = Number.isFinite(v.duration) && v.duration > 1 ? 0.5 : 0;
-      v.currentTime = targetT;
+    let settled = false;
+    const done = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(res);
     };
-    v.onseeked = () => {
+    const captureFrame = () => {
       try {
         const w = v.videoWidth || 640;
         const h = v.videoHeight || 360;
@@ -266,6 +275,19 @@ async function generateVideoThumbnail(file) {
         });
       } catch {
         done({ thumb: '', w: 0, h: 0, duration: 0 });
+      }
+    };
+    const timer = setTimeout(() => {
+      if (v.videoWidth > 0) captureFrame();
+      else done({ thumb: '', w: 0, h: 0, duration: 0 });
+    }, 3000);
+    v.onloadeddata = () => {
+      const targetT = Number.isFinite(v.duration) && v.duration > 1 ? 0.5 : 0;
+      if (targetT > 0) {
+        v.onseeked = captureFrame;
+        v.currentTime = targetT;
+      } else {
+        captureFrame();
       }
     };
     v.onerror = () => done({ thumb: '', w: 0, h: 0, duration: 0 });
@@ -531,6 +553,11 @@ async function init() {
       showToast('Deleted');
       refreshLibrary();
     }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    revokeAllGridUrls();
+    closeLightbox();
   });
 
   await refreshLibrary();

@@ -54,9 +54,15 @@ function populateForm(s) {
   $('opt-datetime-fmt').value = s.dateTimeFormat;
   $('opt-filename-tpl').value = s.filenameTemplate;
 
+  $('opt-rec-mode').value = s.recordMode || 'desktop';
+  $('opt-rec-tab-scope').value = s.recordTabScope || 'tab-only';
   $('opt-rec-quality').value = s.recordQuality;
   $('opt-rec-fps').value = String(s.recordFps);
   $('opt-rec-format').value = s.recordFormat;
+  $('opt-rec-countdown').value = String(s.recordCountdown ?? 3);
+  $('opt-rec-mic').checked = s.recordMic !== false;
+  $('opt-rec-sys-audio').checked = s.recordSystemAudio !== false;
+  $('opt-rec-webcam').checked = Boolean(s.recordWebcam);
   $('opt-cam-shape').value = s.webcamShape;
   $('opt-cam-size').value = s.webcamSize || 'medium';
   $('opt-cam-pos').value = s.webcamPosition;
@@ -120,9 +126,15 @@ async function init() {
   bind('opt-datetime-fmt', 'dateTimeFormat');
   bind('opt-filename-tpl', 'filenameTemplate', (v) => v, (_v, s) => updateFilenamePreview(s));
 
+  bind('opt-rec-mode', 'recordMode');
+  bind('opt-rec-tab-scope', 'recordTabScope');
   bind('opt-rec-quality', 'recordQuality');
   bind('opt-rec-fps', 'recordFps', Number);
   bind('opt-rec-format', 'recordFormat');
+  bind('opt-rec-countdown', 'recordCountdown', Number);
+  bind('opt-rec-mic', 'recordMic');
+  bind('opt-rec-sys-audio', 'recordSystemAudio');
+  bind('opt-rec-webcam', 'recordWebcam');
   bind('opt-cam-shape', 'webcamShape');
   bind('opt-cam-size', 'webcamSize');
   bind('opt-cam-pos', 'webcamPosition');

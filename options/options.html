@@ -411,7 +411,7 @@
               <span id="custom-folder-name" class="folder-name-label">No custom folder linked</span>
               <span id="custom-folder-badge" class="status-badge neutral">Not Linked</span>
             </div>
-            <p class="muted-note">Used when saving from Editor, Video Editor, and Local Library (quick-saves from background use Downloads Subfolder).</p>
+            <p class="muted-note">Used when saving from Editor, Video Editor, and Local Library (background quick-saves fallback to Downloads Subfolder).</p>
           </div>
           <div class="custom-folder-actions">
             <button id="btn-pick-custom-folder" type="button" class="btn btn-primary btn-sm">Choose PC Folder…</button>
@@ -420,11 +420,20 @@
           </div>
         </div>
 
+        <div id="custom-folder-files-section" class="saved-files-section hidden">
+          <div class="saved-files-header">
+            <strong>Files Inside Linked PC Folder (<span id="custom-folder-file-count">0</span>)</strong>
+            <button id="btn-scan-custom-folder" type="button" class="btn btn-sm">Refresh Folder Contents</button>
+          </div>
+          <div id="custom-folder-files-list" class="saved-files-list"></div>
+        </div>
+
         <div class="folder-toolbar">
           <button id="btn-open-dl-folder" type="button" class="btn btn-sm">Open Downloads Folder</button>
           <button id="btn-reveal-latest-file" type="button" class="btn btn-sm">Reveal Latest File</button>
           <button id="btn-refresh-disk-files" type="button" class="btn btn-sm">Refresh Saved Files</button>
-          <button id="btn-clear-export-log" type="button" class="btn btn-ghost btn-sm">Clear Log</button>
+          <button id="btn-clear-missing-logs" type="button" class="btn btn-sm">Clear Missing / Moved</button>
+          <button id="btn-clear-export-log" type="button" class="btn btn-ghost btn-sm">Clear All Logs</button>
         </div>
 
         <div class="saved-files-section">

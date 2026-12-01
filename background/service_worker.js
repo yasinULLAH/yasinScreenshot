@@ -12,7 +12,7 @@
  */
 import { getSettings, buildFilename, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
 import { putStaging, saveCapture, pruneOldStaging } from '../lib/storage.js';
-import { saveFileToDestination, revealSavedFile, openDownloadsFolder } from '../lib/save_location.js';
+import { saveFileToDestination, revealSavedFile, openDownloadsFolder, listSavedDiskFiles } from '../lib/save_location.js';
 
 const DEFAULT_RECORDING_STATE = {
   active: false,
@@ -211,7 +211,7 @@ chrome.notifications.onClicked.addListener((notifId) => {
   const dlId = notificationDownloadMap.get(notifId);
   if (dlId) {
     notificationDownloadMap.delete(notifId);
-    revealSavedFile({ downloadId: dlId });
+    revealSavedFile({ downloadId: dlId, fallbackToDefault: true });
   }
 });
 
@@ -459,7 +459,8 @@ async function captureVisiblePart(tab, opts = {}) {
       category: 'image',
       settings,
       title: tab.title || filename,
-      mimeType: converted.mime
+      mimeType: converted.mime,
+      allowFallback: true
     });
 
     if (settings.autoSaveToLibrary && converted.blob) {
@@ -480,7 +481,10 @@ async function captureVisiblePart(tab, opts = {}) {
     }
 
     if (savedDest.ok) {
-      notifyUser('Screenshot Saved', `Saved to: ${savedDest.fullPath || savedDest.relativePath}`, { downloadId: savedDest.downloadId });
+      const note = savedDest.fellBackToDownloads
+        ? `Saved to Downloads: ${savedDest.fullPath || savedDest.relativePath} (Background quick-save cannot write to Custom PC Folder; use Editor/Library for Custom Folder)`
+        : `Saved to: ${savedDest.fullPath || savedDest.relativePath}`;
+      notifyUser('Screenshot Saved', note, { downloadId: savedDest.downloadId });
     }
     return { ok: true, downloaded: savedDest.ok, filename: savedDest.fullPath || filename, downloadId: savedDest.downloadId };
   }
@@ -989,7 +993,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             category: msg.category || 'image',
             settings,
             title: msg.meta?.title || filename,
-            forceAsk: Boolean(msg.saveAs)
+            forceAsk: Boolean(msg.saveAs),
+            allowFallback: true
           });
           sendResponse({ ok: res.ok, downloadId: res.downloadId, filename: res.fullPath || filename, fullPath: res.fullPath });
           break;
@@ -1140,12 +1145,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
         }
         case 'REVEAL_DOWNLOAD': {
-          await revealSavedFile({ downloadId: msg.downloadId || null });
-          sendResponse({ ok: true });
+          const res = await revealSavedFile({ downloadId: msg.downloadId || null, fallbackToDefault: Boolean(msg.fallbackToDefault) });
+          sendResponse(res);
           break;
         }
         case 'OPEN_DEFAULT_DOWNLOADS': {
-          await openDownloadsFolder();
+          const ok = await openDownloadsFolder();
+          sendResponse({ ok });
+          break;
+        }
+        case 'OPEN_SAVE_FOLDER': {
+          const settings = await getSettings();
+          if (settings.saveMode === 'custom_folder') {
+            await chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#storage-location') });
+            sendResponse({ ok: true, mode: 'custom_folder' });
+            break;
+          }
+          const files = await listSavedDiskFiles(10);
+          const validDl = files.find((f) => f.downloadId && f.exists !== false);
+          if (validDl) {
+            await revealSavedFile({ downloadId: validDl.downloadId, fallbackToDefault: true });
+          } else {
+            await openDownloadsFolder();
+          }
           sendResponse({ ok: true });
           break;
         }

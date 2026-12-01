@@ -12,7 +12,7 @@ import {
   showConfirmDialog,
   IMAGE_QUALITY_PRESETS
 } from '../lib/settings.js';
-import { getStorageStats, clearAllCaptures, deleteExportEntry, clearExportHistory } from '../lib/storage.js';
+import { getStorageStats, clearAllCaptures } from '../lib/storage.js';
 import {
   resolveRelativePath,
   sanitizeSubfolder,
@@ -20,10 +20,15 @@ import {
   pickCustomFolder,
   verifyCustomFolderPermission,
   clearCustomFolder,
+  scanCustomFolderFiles,
+  deleteFileFromCustomFolder,
   listSavedDiskFiles,
   revealSavedFile,
   openSavedFile,
-  openDownloadsFolder
+  openDownloadsFolder,
+  removeSavedFileEntry,
+  pruneMissingExportHistory,
+  eraseAllExtensionDownloadLogs
 } from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
@@ -94,6 +99,62 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
+let currentSavedDiskItems = [];
+let currentCustomFolderFiles = [];
+
+async function refreshCustomFolderContents(requestPrompt = false) {
+  const sec = $('custom-folder-files-section');
+  const listEl = $('custom-folder-files-list');
+  const countEl = $('custom-folder-file-count');
+  const status = await getCustomFolderStatus();
+
+  if (!status.linked) {
+    sec.classList.add('hidden');
+    currentCustomFolderFiles = [];
+    return;
+  }
+
+  sec.classList.remove('hidden');
+  const scan = await scanCustomFolderFiles(requestPrompt);
+  if (!scan.ok) {
+    countEl.textContent = '0';
+    currentCustomFolderFiles = [];
+    listEl.innerHTML = '<div class="muted-note">Click "Grant Access" above to view files inside this PC folder.</div>';
+    return;
+  }
+
+  currentCustomFolderFiles = scan.files;
+  countEl.textContent = String(scan.files.length);
+  listEl.innerHTML = '';
+
+  if (scan.files.length === 0) {
+    listEl.innerHTML = `<div class="muted-note">Folder "${escapeHtml(scan.name)}" is currently empty. Save or export from Editor, Video Editor, or Library to write directly here.</div>`;
+    return;
+  }
+
+  for (let i = 0; i < scan.files.length; i++) {
+    const f = scan.files[i];
+    const row = document.createElement('div');
+    row.className = 'saved-file-row';
+    row.innerHTML = `
+      <div class="saved-file-info">
+        <div class="saved-file-top">
+          <span class="saved-file-name">${escapeHtml(f.name)}</span>
+          <span class="status-badge ok">In PC Folder</span>
+        </div>
+        <div class="saved-file-path">${escapeHtml(scan.name)}/${escapeHtml(f.relativePath)}</div>
+        <div class="saved-file-meta">${formatBytes(f.size || 0)} • ${formatDateTime(f.lastModified || Date.now(), 'YYYY-MM-DD HH:mm:ss')}</div>
+      </div>
+      <div class="saved-file-actions">
+        <button type="button" class="btn btn-sm" data-cf-open="${i}">Open / Preview</button>
+        <button type="button" class="btn btn-sm" data-copy-path="${escapeHtml(`${scan.name}/${f.relativePath}`)}">Copy Path</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-cf-del="${i}" style="color:var(--danger);">Delete File</button>
+      </div>
+    `;
+    listEl.appendChild(row);
+  }
+}
+
 async function refreshSavedFilesList() {
   const listEl = $('saved-files-list');
   const countEl = $('saved-files-count');
@@ -107,6 +168,7 @@ async function refreshSavedFilesList() {
     )
     : all;
 
+  currentSavedDiskItems = filtered;
   countEl.textContent = String(filtered.length);
   listEl.innerHTML = '';
 
@@ -115,15 +177,19 @@ async function refreshSavedFilesList() {
     return;
   }
 
-  for (const item of filtered) {
+  for (let i = 0; i < filtered.length; i++) {
+    const item = filtered[i];
     const row = document.createElement('div');
     row.className = 'saved-file-row';
-    const methodLabel = item.saveMethod === 'custom_folder'
+    const isMissing = item.exists === false;
+    const isCustom = item.saveMethod === 'custom_folder';
+    const methodLabel = isCustom
       ? 'PC Folder'
       : (item.saveMethod === 'save_as' ? 'Save As' : 'Downloads');
-    const existsBadge = item.exists === false
+    const existsBadge = isMissing
       ? '<span class="status-badge warn">Moved / Removed</span>'
-      : '<span class="status-badge ok">Saved</span>';
+      : (item.exists === null ? '<span class="status-badge neutral">PC Folder</span>' : '<span class="status-badge ok">Saved</span>');
+    const canReveal = Boolean(item.downloadId && !isMissing);
 
     row.innerHTML = `
       <div class="saved-file-info">
@@ -136,10 +202,10 @@ async function refreshSavedFilesList() {
         <div class="saved-file-meta">${escapeHtml((item.mediaType || 'file').toUpperCase())} • ${formatBytes(item.size || 0)} • ${formatDateTime(item.savedAt || Date.now(), 'YYYY-MM-DD HH:mm:ss')}</div>
       </div>
       <div class="saved-file-actions">
-        ${item.downloadId ? `<button type="button" class="btn btn-sm" data-reveal-dl="${item.downloadId}">Show in Folder</button>` : ''}
-        ${item.downloadId && item.exists !== false ? `<button type="button" class="btn btn-sm" data-open-dl="${item.downloadId}">Open</button>` : ''}
+        ${canReveal ? `<button type="button" class="btn btn-sm" data-reveal-dl="${item.downloadId}">Show in Folder</button>` : ''}
+        ${canReveal ? `<button type="button" class="btn btn-sm" data-open-dl="${item.downloadId}">Open</button>` : ''}
         <button type="button" class="btn btn-sm" data-copy-path="${escapeHtml(item.fullPath || item.relativePath)}">Copy Path</button>
-        ${item.id && !String(item.id).startsWith('dl_') ? `<button type="button" class="btn btn-ghost btn-sm" data-del-log="${escapeHtml(item.id)}">✕</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" data-del-idx="${i}" title="Remove log entry">✕</button>
       </div>
     `;
     listEl.appendChild(row);
@@ -218,6 +284,7 @@ async function init() {
   populateForm(settings);
   await refreshStorageInfo();
   await refreshCustomFolderUI(settings);
+  await refreshCustomFolderContents(false);
   await refreshSavedFilesList();
 
   if (location.hash === '#storage-location') {
@@ -263,7 +330,14 @@ async function init() {
   bind('opt-datetime-fmt', 'dateTimeFormat');
   bind('opt-filename-tpl', 'filenameTemplate', (v) => v, (_v, s) => updateFilenamePreview(s));
 
-  bind('opt-save-mode', 'saveMode', (v) => v, (_v, s) => updateFilenamePreview(s));
+  bind('opt-save-mode', 'saveMode', (v) => v, async (val, s) => {
+    updateFilenamePreview(s);
+    if (val === 'custom_folder') {
+      const st = await getCustomFolderStatus();
+      if (!st.linked) showToast('Click "Choose PC Folder…" below to link a folder.');
+      else if (st.permission !== 'granted') showToast('Click "Grant Access" below to enable writing to the linked folder.');
+    }
+  });
   bind('opt-dl-subfolder', 'downloadSubfolder', (v) => sanitizeSubfolder(v), (_v, s) => updateFilenamePreview(s));
   bind('opt-folder-org', 'folderOrganization', (v) => v, (_v, s) => updateFilenamePreview(s));
 
@@ -273,6 +347,8 @@ async function init() {
       settings = await getSettings();
       populateForm(settings);
       await refreshCustomFolderUI(settings);
+      await refreshCustomFolderContents(false);
+      await refreshSavedFilesList();
       showToast(`Linked folder: ${res.name}`);
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -284,6 +360,8 @@ async function init() {
   $('btn-verify-custom-folder').addEventListener('click', async () => {
     const check = await verifyCustomFolderPermission(true);
     await refreshCustomFolderUI(settings);
+    await refreshCustomFolderContents(false);
+    await refreshSavedFilesList();
     showToast(check.ok ? `Folder access granted (${check.name})` : 'Folder permission denied');
   });
 
@@ -292,48 +370,27 @@ async function init() {
     settings = await getSettings();
     populateForm(settings);
     await refreshCustomFolderUI(settings);
+    await refreshCustomFolderContents(false);
     showToast('Custom folder unlinked');
   });
 
-  $('btn-open-dl-folder').addEventListener('click', async () => {
-    await openDownloadsFolder();
-  });
-
-  $('btn-reveal-latest-file').addEventListener('click', async () => {
-    const items = await listSavedDiskFiles(10);
-    const latestDl = items.find((i) => i.downloadId);
-    if (latestDl) {
-      await revealSavedFile({ downloadId: latestDl.downloadId });
-    } else {
-      await openDownloadsFolder();
-    }
-  });
-
-  $('btn-refresh-disk-files').addEventListener('click', () => refreshSavedFilesList());
-  $('saved-files-search').addEventListener('input', () => refreshSavedFilesList());
-
-  $('btn-clear-export-log').addEventListener('click', async () => {
-    const ok = await showConfirmDialog({
-      title: 'Clear Saved File Log',
-      message: 'Remove the local saved file history entries? Your actual files on disk will not be deleted.',
-      confirmText: 'Clear Log',
-      danger: false
-    });
-    if (!ok) return;
-    await clearExportHistory();
+  $('btn-scan-custom-folder').addEventListener('click', async () => {
+    await refreshCustomFolderContents(true);
+    await refreshCustomFolderUI(settings);
     await refreshSavedFilesList();
-    showToast('Saved file log cleared');
+    showToast('Refreshed linked PC folder');
   });
 
-  $('saved-files-list').addEventListener('click', async (e) => {
-    const revealBtn = e.target.closest('[data-reveal-dl]');
-    if (revealBtn) {
-      await revealSavedFile({ downloadId: Number(revealBtn.dataset.revealDl) });
-      return;
-    }
-    const openBtn = e.target.closest('[data-open-dl]');
+  $('custom-folder-files-list').addEventListener('click', async (e) => {
+    const openBtn = e.target.closest('[data-cf-open]');
     if (openBtn) {
-      await openSavedFile(Number(openBtn.dataset.openDl));
+      const idx = Number(openBtn.dataset.cfOpen);
+      const entry = currentCustomFolderFiles[idx];
+      if (!entry?.fileHandle) return;
+      const file = await entry.fileHandle.getFile();
+      const url = URL.createObjectURL(file);
+      chrome.tabs.create({ url });
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
       return;
     }
     const copyBtn = e.target.closest('[data-copy-path]');
@@ -342,10 +399,105 @@ async function init() {
       showToast('Path copied to clipboard');
       return;
     }
-    const delBtn = e.target.closest('[data-del-log]');
+    const delBtn = e.target.closest('[data-cf-del]');
     if (delBtn) {
-      await deleteExportEntry(delBtn.dataset.delLog);
+      const idx = Number(delBtn.dataset.cfDel);
+      const entry = currentCustomFolderFiles[idx];
+      if (!entry?.parentHandle) return;
+      const ok = await showConfirmDialog({
+        title: 'Delete File from PC Folder',
+        message: `Permanently delete "${entry.name}" from your computer folder?`,
+        confirmText: 'Delete File',
+        danger: true
+      });
+      if (!ok) return;
+      await deleteFileFromCustomFolder(entry.parentHandle, entry.name);
+      await refreshCustomFolderContents(false);
       await refreshSavedFilesList();
+      showToast(`Deleted ${entry.name}`);
+    }
+  });
+
+  $('btn-open-dl-folder').addEventListener('click', async () => {
+    const ok = await openDownloadsFolder();
+    if (!ok) showToast('Could not open Downloads folder');
+  });
+
+  $('btn-reveal-latest-file').addEventListener('click', async () => {
+    const items = await listSavedDiskFiles(15);
+    const latestValid = items.find((i) => i.downloadId && i.exists !== false);
+    if (latestValid) {
+      const r = await revealSavedFile({ downloadId: latestValid.downloadId, fallbackToDefault: true });
+      if (r.missing) showToast('Latest file was moved/removed — opened Downloads folder');
+    } else if (settings?.saveMode === 'custom_folder') {
+      await refreshCustomFolderContents(true);
+      $('custom-folder-files-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      showToast('Showing files inside your linked PC folder');
+    } else {
+      await openDownloadsFolder();
+      showToast('Opened Downloads folder');
+    }
+  });
+
+  $('btn-refresh-disk-files').addEventListener('click', async () => {
+    await refreshCustomFolderContents(false);
+    await refreshSavedFilesList();
+    showToast('Refreshed local file status');
+  });
+  $('saved-files-search').addEventListener('input', () => refreshSavedFilesList());
+
+  $('btn-clear-missing-logs').addEventListener('click', async () => {
+    const removed = await pruneMissingExportHistory();
+    await refreshSavedFilesList();
+    showToast(removed > 0 ? `Cleared ${removed} moved/missing log entr${removed === 1 ? 'y' : 'ies'}` : 'No moved or missing entries found');
+  });
+
+  $('btn-clear-export-log').addEventListener('click', async () => {
+    const ok = await showConfirmDialog({
+      title: 'Clear All Saved File Logs',
+      message: 'Remove all saved file log entries from history? Your actual files on disk will not be deleted.',
+      confirmText: 'Clear All Logs',
+      danger: false
+    });
+    if (!ok) return;
+    await eraseAllExtensionDownloadLogs();
+    await refreshSavedFilesList();
+    showToast('All saved file logs cleared');
+  });
+
+  $('saved-files-list').addEventListener('click', async (e) => {
+    const revealBtn = e.target.closest('[data-reveal-dl]');
+    if (revealBtn) {
+      const r = await revealSavedFile({ downloadId: Number(revealBtn.dataset.revealDl), fallbackToDefault: true });
+      if (r.missing) {
+        showToast('File was moved or deleted — opened Downloads folder.');
+        await refreshSavedFilesList();
+      }
+      return;
+    }
+    const openBtn = e.target.closest('[data-open-dl]');
+    if (openBtn) {
+      const ok = await openSavedFile(Number(openBtn.dataset.openDl));
+      if (!ok) {
+        showToast('File no longer exists at that location.');
+        await refreshSavedFilesList();
+      }
+      return;
+    }
+    const copyBtn = e.target.closest('[data-copy-path]');
+    if (copyBtn) {
+      await navigator.clipboard.writeText(copyBtn.dataset.copyPath || '');
+      showToast('Path copied to clipboard');
+      return;
+    }
+    const delBtn = e.target.closest('[data-del-idx]');
+    if (delBtn) {
+      const entry = currentSavedDiskItems[Number(delBtn.dataset.delIdx)];
+      if (entry) {
+        await removeSavedFileEntry(entry);
+        await refreshSavedFilesList();
+        showToast('Removed log entry');
+      }
     }
   });
 

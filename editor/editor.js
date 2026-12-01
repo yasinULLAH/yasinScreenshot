@@ -8,10 +8,10 @@
  * Layer Ordering, Shift-Constraints, Arrow-Key Nudge, Ctrl+Scroll Zoom,
  * Export PNG/JPG/WebP/PDF/Clipboard/Print, Local IndexedDB Library.
  */
-import { getSettings, saveSettings, applyTheme, buildFilename, formatDateTime, BEAUTIFY_PRESETS, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
+import { getSettings, saveSettings, applyTheme, buildFilename, formatDateTime, showConfirmDialog, BEAUTIFY_PRESETS, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
 import { takeStaging, getCapture, saveCapture } from '../lib/storage.js';
 import { canvasToPdfBlob } from '../lib/pdf_export.js';
-import { saveFileToDestination, revealSavedFile, describeSaveLocation } from '../lib/save_location.js';
+import { saveFileToDestination, revealSavedFile, describeSaveLocation, ensureCustomFolderAccessIfSelected, verifyCustomFolderPermission } from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('main-canvas');
@@ -1479,73 +1479,127 @@ function showSaveBanner(result) {
     : (result.method === 'save_as' ? 'Saved via Save As:' : 'Saved locally:');
   $('save-path-label').textContent = label;
   $('save-path-value').textContent = result.fullPath || result.relativePath || result.fileName;
-  $('btn-banner-reveal').classList.toggle('hidden', !result.downloadId);
+  const revBtn = $('btn-banner-reveal');
+  revBtn.classList.remove('hidden');
+  revBtn.textContent = result.method === 'custom_folder' ? 'Open Folder Explorer' : 'Show in Folder';
   $('save-path-banner').classList.remove('hidden');
+}
+
+async function saveBlobWithFolderPrompt({ blob, filename, category, title, mime, forceAsk, qualityLabel }) {
+  let res = await saveFileToDestination({
+    blob,
+    baseFilename: filename,
+    category,
+    settings,
+    captureId: captureMeta.id || null,
+    title,
+    mimeType: mime,
+    forceAsk
+  });
+  if (res.needsPermission) {
+    const ok = await showConfirmDialog({
+      title: 'Folder Write Access Needed',
+      message: `Chrome requires a quick confirmation to write "${filename}" directly into your linked PC folder "${res.folderName || 'Custom Folder'}".`,
+      confirmText: 'Grant Access & Save'
+    });
+    if (ok) {
+      await verifyCustomFolderPermission(true);
+      res = await saveFileToDestination({
+        blob,
+        baseFilename: filename,
+        category,
+        settings,
+        captureId: captureMeta.id || null,
+        title,
+        mimeType: mime,
+        forceAsk,
+        allowFallback: true
+      });
+    } else {
+      res = await saveFileToDestination({
+        blob,
+        baseFilename: filename,
+        category,
+        settings,
+        captureId: captureMeta.id || null,
+        title,
+        mimeType: mime,
+        forceAsk,
+        allowFallback: true
+      });
+    }
+  }
+  if (res.canceled) return;
+  if (res.ok) {
+    showSaveBanner(res);
+    showToast(qualityLabel ? `Saved ${res.fileName} (${qualityLabel})` : `Saved ${res.fileName}`);
+  }
 }
 
 async function exportImage(format, { forceAsk = false } = {}) {
   if (baseCanvas.width === 0) return;
-  const preset = getActiveQualityPreset();
-  const out = renderCleanCanvas(preset.scale);
-  const title = $('doc-title').value.trim() || captureMeta.title;
-  const quality = preset.key === 'normal'
-    ? Math.min(1, Math.max(0.5, (settings?.imageQuality || 92) / 100))
-    : Math.min(1, Math.max(0.5, preset.quality));
-
-  if (format === 'pdf') {
-    const blob = canvasToPdfBlob(out, { mode: settings?.pdfMode || 'auto', quality });
-    const filename = buildFilename(settings?.filenameTemplate, 'pdf', { title, url: captureMeta.url });
-    const res = await saveFileToDestination({
-      blob,
-      baseFilename: filename,
-      category: 'pdf',
-      settings,
-      captureId: captureMeta.id || null,
-      title,
-      mimeType: 'application/pdf',
-      forceAsk
-    });
-    if (res.canceled) return;
-    if (res.ok) {
-      showSaveBanner(res);
-      showToast(`Saved ${res.fileName}`);
+  try {
+    if (!forceAsk && settings?.saveMode === 'custom_folder') {
+      await ensureCustomFolderAccessIfSelected(settings);
     }
-    return;
-  }
+    settings = await getSettings();
+    if (!forceAsk && settings?.saveMode === 'custom_folder') {
+      await ensureCustomFolderAccessIfSelected(settings);
+    }
 
-  const mime = format === 'jpg' ? 'image/jpeg' : (format === 'webp' ? 'image/webp' : 'image/png');
-  const ext = format === 'jpg' ? 'jpg' : format;
+    const preset = getActiveQualityPreset();
+    const out = renderCleanCanvas(preset.scale);
+    const title = $('doc-title').value.trim() || captureMeta.title;
+    const quality = preset.key === 'normal'
+      ? Math.min(1, Math.max(0.5, (settings?.imageQuality || 92) / 100))
+      : Math.min(1, Math.max(0.5, preset.quality));
 
-  let exportCanvas = out;
-  if (format === 'jpg') {
-    exportCanvas = document.createElement('canvas');
-    exportCanvas.width = out.width;
-    exportCanvas.height = out.height;
-    const eCtx = exportCanvas.getContext('2d');
-    eCtx.fillStyle = '#ffffff';
-    eCtx.fillRect(0, 0, out.width, out.height);
-    eCtx.drawImage(out, 0, 0);
-  }
+    if (format === 'pdf') {
+      const blob = canvasToPdfBlob(out, { mode: settings?.pdfMode || 'auto', quality });
+      const filename = buildFilename(settings?.filenameTemplate, 'pdf', { title, url: captureMeta.url });
+      await saveBlobWithFolderPrompt({
+        blob,
+        filename,
+        category: 'pdf',
+        title,
+        mime: 'application/pdf',
+        forceAsk
+      });
+      return;
+    }
 
-  exportCanvas.toBlob(async (blob) => {
-    if (!blob) return;
+    const mime = format === 'jpg' ? 'image/jpeg' : (format === 'webp' ? 'image/webp' : 'image/png');
+    const ext = format === 'jpg' ? 'jpg' : format;
+
+    let exportCanvas = out;
+    if (format === 'jpg') {
+      exportCanvas = document.createElement('canvas');
+      exportCanvas.width = out.width;
+      exportCanvas.height = out.height;
+      const eCtx = exportCanvas.getContext('2d');
+      eCtx.fillStyle = '#ffffff';
+      eCtx.fillRect(0, 0, out.width, out.height);
+      eCtx.drawImage(out, 0, 0);
+    }
+
+    const blob = await new Promise((resolve) => exportCanvas.toBlob(resolve, mime, quality));
+    if (!blob) {
+      showToast('Failed to encode exported image.');
+      return;
+    }
     const filename = buildFilename(settings?.filenameTemplate, ext, { title, url: captureMeta.url });
-    const res = await saveFileToDestination({
+    await saveBlobWithFolderPrompt({
       blob,
-      baseFilename: filename,
+      filename,
       category: 'image',
-      settings,
-      captureId: captureMeta.id || null,
       title,
-      mimeType: mime,
-      forceAsk
+      mime,
+      forceAsk,
+      qualityLabel: preset.label
     });
-    if (res.canceled) return;
-    if (res.ok) {
-      showSaveBanner(res);
-      showToast(`Saved ${res.fileName} (${preset.label})`);
-    }
-  }, mime, quality);
+  } catch (err) {
+    showToast('Export failed: ' + (err?.message || err));
+  }
 }
 
 async function copyToClipboard() {
@@ -1841,9 +1895,16 @@ function bindUI() {
   $('btn-save-folder').addEventListener('click', () => {
     chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' });
   });
-  $('btn-banner-reveal').addEventListener('click', () => {
+  $('btn-banner-reveal').addEventListener('click', async () => {
+    if (lastExportInfo?.method === 'custom_folder') {
+      chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' });
+      return;
+    }
     if (lastExportInfo?.downloadId) {
-      revealSavedFile({ downloadId: lastExportInfo.downloadId });
+      const r = await revealSavedFile({ downloadId: lastExportInfo.downloadId, fallbackToDefault: true });
+      if (r.missing) {
+        showToast('File was moved or deleted — opened Downloads folder.');
+      }
     }
   });
   $('btn-banner-copy-path').addEventListener('click', async () => {

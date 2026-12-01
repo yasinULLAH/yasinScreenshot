@@ -4,8 +4,8 @@
  * and Recent Captures quick-strip.
  */
 import { getSettings, saveSettings, applyTheme, formatDuration, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
-import { getStorageStats, listCaptures, listExportHistory } from '../lib/storage.js';
-import { describeSaveLocation, openDownloadsFolder, revealSavedFile } from '../lib/save_location.js';
+import { getStorageStats, listCaptures } from '../lib/storage.js';
+import { describeSaveLocation } from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -196,19 +196,8 @@ function bindEvents() {
   $('btn-options').addEventListener('click', () => dispatchAndClose({ action: 'OPEN_OPTIONS' }));
   $('footer-shortcuts').addEventListener('click', () => dispatchAndClose({ action: 'OPEN_SHORTCUTS' }));
   $('btn-popup-change-loc').addEventListener('click', () => dispatchAndClose({ action: 'OPEN_OPTIONS_STORAGE' }));
-  $('btn-popup-open-folder').addEventListener('click', async () => {
-    try {
-      const history = await listExportHistory(5);
-      const latestWithDl = history.find((h) => h.downloadId);
-      if (latestWithDl) {
-        await revealSavedFile({ downloadId: latestWithDl.downloadId });
-      } else {
-        await openDownloadsFolder();
-      }
-    } catch {
-      await openDownloadsFolder();
-    }
-    setTimeout(() => window.close(), 60);
+  $('btn-popup-open-folder').addEventListener('click', () => {
+    dispatchAndClose({ action: 'OPEN_SAVE_FOLDER' });
   });
 
   $('btn-theme').addEventListener('click', async () => {

@@ -10,7 +10,7 @@
 import { getSettings, applyTheme, formatDuration, formatBytes, buildFilename, showConfirmDialog } from '../lib/settings.js';
 import { getCapture, updateCaptureMeta, saveCapture, deleteCapture, putStaging } from '../lib/storage.js';
 import { encodeGifBlob } from '../lib/gif_export.js';
-import { saveFileToDestination, describeSaveLocation, revealSavedFile, openDownloadsFolder } from '../lib/save_location.js';
+import { saveFileToDestination, describeSaveLocation, revealSavedFile, openDownloadsFolder, ensureCustomFolderAccessIfSelected, verifyCustomFolderPermission } from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
 const videoEl = $('video-player');
@@ -66,6 +66,41 @@ function updateSaveLocationDisplay(result = null) {
     $('btn-ved-copy-path').classList.remove('hidden');
   }
   if (result) lastSavedResult = result;
+}
+
+async function saveVideoBlobSafely({ blob, filename, category, title, mimeType, forceAsk = false }) {
+  let res = await saveFileToDestination({
+    blob,
+    baseFilename: filename,
+    category,
+    settings,
+    captureId: record?.id || null,
+    title,
+    mimeType,
+    forceAsk
+  });
+  if (res.needsPermission) {
+    const ok = await showConfirmDialog({
+      title: 'Folder Write Access Needed',
+      message: `Allow Yasin Screenshot to save "${filename}" into your linked PC folder "${res.folderName || 'Custom Folder'}"?`,
+      confirmText: 'Grant Access & Save'
+    });
+    if (ok) {
+      await verifyCustomFolderPermission(true);
+    }
+    res = await saveFileToDestination({
+      blob,
+      baseFilename: filename,
+      category,
+      settings,
+      captureId: record?.id || null,
+      title,
+      mimeType,
+      forceAsk,
+      allowFallback: true
+    });
+  }
+  return res;
 }
 
 function updateVisualTimeline() {
@@ -209,12 +244,10 @@ async function exportAnimatedGif(startSec, endSec, overlayText, overlayPos, addT
   });
 
   $('export-progress-fill').style.width = '100%';
-  const dlRes = await saveFileToDestination({
+  const dlRes = await saveVideoBlobSafely({
     blob: gifBlob,
-    baseFilename: filename,
+    filename,
     category: 'gif',
-    settings,
-    captureId: savedGif?.id || null,
     title,
     mimeType: 'image/gif'
   });
@@ -239,6 +272,14 @@ async function exportTrimmedClip() {
   const addTs = $('chk-video-ts').checked;
   const muteExport = $('chk-mute-export').checked;
   const speed = Number($('sel-speed').value) || 1;
+
+  if (settings?.saveMode === 'custom_folder') {
+    await ensureCustomFolderAccessIfSelected(settings);
+  }
+  settings = await getSettings();
+  if (settings?.saveMode === 'custom_folder') {
+    await ensureCustomFolderAccessIfSelected(settings);
+  }
 
   $('btn-export-trimmed').disabled = true;
   $('export-progress-wrap').classList.remove('hidden');
@@ -344,12 +385,10 @@ async function exportTrimmedClip() {
       thumbnailDataUrl: record.thumbnailDataUrl || ''
     });
 
-    const dlRes = await saveFileToDestination({
+    const dlRes = await saveVideoBlobSafely({
       blob: outBlob,
-      baseFilename: filename,
+      filename,
       category: 'video',
-      settings,
-      captureId: savedTrim?.id || null,
       title,
       mimeType
     });
@@ -525,15 +564,17 @@ async function init() {
   $('btn-grab-frame').addEventListener('click', grabCurrentFrame);
 
   $('btn-dl-original').addEventListener('click', async () => {
+    if (settings?.saveMode === 'custom_folder') {
+      await ensureCustomFolderAccessIfSelected(settings);
+    }
+    settings = await getSettings();
     const ext = (record.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
     const title = $('video-title').value.trim() || record.title;
     const filename = buildFilename(settings?.filenameTemplate, ext, { title });
-    const res = await saveFileToDestination({
+    const res = await saveVideoBlobSafely({
       blob: record.blob,
-      baseFilename: filename,
+      filename,
       category: 'video',
-      settings,
-      captureId: record.id,
       title,
       mimeType: record.mimeType || ''
     });
@@ -546,15 +587,14 @@ async function init() {
   });
 
   $('btn-save-as-original').addEventListener('click', async () => {
+    settings = await getSettings();
     const ext = (record.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
     const title = $('video-title').value.trim() || record.title;
     const filename = buildFilename(settings?.filenameTemplate, ext, { title });
-    const res = await saveFileToDestination({
+    const res = await saveVideoBlobSafely({
       blob: record.blob,
-      baseFilename: filename,
+      filename,
       category: 'video',
-      settings,
-      captureId: record.id,
       title,
       mimeType: record.mimeType || '',
       forceAsk: true
@@ -568,9 +608,18 @@ async function init() {
   });
 
   $('btn-ved-show-folder').addEventListener('click', async () => {
+    settings = await getSettings();
+    if ((lastSavedResult?.method || record?.lastSaveMethod || settings?.saveMode) === 'custom_folder') {
+      chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' });
+      return;
+    }
     const dlId = lastSavedResult?.downloadId || record?.lastDownloadId;
-    if (dlId) await revealSavedFile({ downloadId: dlId });
-    else await openDownloadsFolder();
+    if (dlId) {
+      const r = await revealSavedFile({ downloadId: dlId, fallbackToDefault: true });
+      if (r.missing) showToast('Original file moved/removed — opened Downloads folder.');
+    } else {
+      await openDownloadsFolder();
+    }
   });
 
   $('btn-ved-copy-path').addEventListener('click', async () => {

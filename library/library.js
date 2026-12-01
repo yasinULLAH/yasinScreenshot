@@ -33,7 +33,12 @@ import {
   revealSavedFile,
   openSavedFile,
   openDownloadsFolder,
-  listSavedDiskFiles
+  listSavedDiskFiles,
+  ensureCustomFolderAccessIfSelected,
+  verifyCustomFolderPermission,
+  removeSavedFileEntry,
+  pruneMissingExportHistory,
+  eraseAllExtensionDownloadLogs
 } from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,12 +67,21 @@ function revokeAllGridUrls() {
   activeObjectUrls = [];
 }
 
+let currentModalDiskItems = [];
+
 async function saveCaptureToDisk(item, { forceAsk = false } = {}) {
   if (!item || !item.blob) return null;
+  if (!forceAsk && settings?.saveMode === 'custom_folder') {
+    await ensureCustomFolderAccessIfSelected(settings);
+  }
+  settings = await getSettings();
+  if (!forceAsk && settings?.saveMode === 'custom_folder') {
+    await ensureCustomFolderAccessIfSelected(settings);
+  }
   const ext = getFileExt(item);
   const filename = buildFilename(settings?.filenameTemplate, ext, { title: item.title, url: item.url });
   const category = item.type === 'video' ? 'video' : (ext === 'gif' ? 'gif' : 'image');
-  const res = await saveFileToDestination({
+  let res = await saveFileToDestination({
     blob: item.blob,
     baseFilename: filename,
     category,
@@ -77,6 +91,27 @@ async function saveCaptureToDisk(item, { forceAsk = false } = {}) {
     mimeType: item.mimeType || '',
     forceAsk
   });
+  if (res.needsPermission) {
+    const ok = await showConfirmDialog({
+      title: 'Folder Write Access Needed',
+      message: `Allow Yasin Screenshot to save "${filename}" into your linked PC folder "${res.folderName || 'Custom Folder'}"?`,
+      confirmText: 'Grant Access & Save'
+    });
+    if (ok) {
+      await verifyCustomFolderPermission(true);
+    }
+    res = await saveFileToDestination({
+      blob: item.blob,
+      baseFilename: filename,
+      category,
+      settings,
+      captureId: item.id,
+      title: item.title,
+      mimeType: item.mimeType || '',
+      forceAsk,
+      allowFallback: true
+    });
+  }
   return res;
 }
 
@@ -87,6 +122,8 @@ function updateSaveLocationBadge() {
 }
 
 async function renderDiskFilesModal() {
+  settings = await getSettings();
+  updateSaveLocationBadge();
   const desc = describeSaveLocation(settings);
   $('disk-modal-sub').textContent = `Destination: ${desc.detail}`;
   const query = ($('disk-modal-search').value || '').trim().toLowerCase();
@@ -95,6 +132,7 @@ async function renderDiskFilesModal() {
     ? list.filter((f) => (f.fileName || '').toLowerCase().includes(query) || (f.fullPath || '').toLowerCase().includes(query))
     : list;
 
+  currentModalDiskItems = filtered;
   const container = $('disk-modal-list');
   container.innerHTML = '';
   if (filtered.length === 0) {
@@ -102,19 +140,26 @@ async function renderDiskFilesModal() {
     return;
   }
 
-  for (const entry of filtered) {
+  for (let i = 0; i < filtered.length; i++) {
+    const entry = filtered[i];
+    const isMissing = entry.exists === false;
+    const canReveal = Boolean(entry.downloadId && !isMissing);
+    const statusText = isMissing
+      ? ' • Moved / Removed'
+      : (entry.saveMethod === 'custom_folder' ? ' • PC Folder' : ' • Saved');
     const row = document.createElement('div');
     row.className = 'disk-file-row';
     row.innerHTML = `
       <div class="disk-file-info">
         <div class="disk-file-name">${escapeHtml(entry.fileName || entry.title)}</div>
         <div class="disk-file-path">${escapeHtml(entry.fullPath || entry.relativePath)}</div>
-        <div class="disk-file-meta">${escapeHtml((entry.mediaType || 'file').toUpperCase())} • ${formatBytes(entry.size || 0)} • ${formatDateTime(entry.savedAt || Date.now(), 'YYYY-MM-DD HH:mm:ss')}${entry.exists === false ? ' • Moved/Deleted' : ''}</div>
+        <div class="disk-file-meta">${escapeHtml((entry.mediaType || 'file').toUpperCase())} • ${formatBytes(entry.size || 0)} • ${formatDateTime(entry.savedAt || Date.now(), 'YYYY-MM-DD HH:mm:ss')}${statusText}</div>
       </div>
       <div class="disk-file-actions">
-        ${entry.downloadId ? `<button type="button" class="btn btn-sm" data-modal-reveal="${entry.downloadId}">Show in Folder</button>` : ''}
-        ${entry.downloadId && entry.exists !== false ? `<button type="button" class="btn btn-sm" data-modal-open="${entry.downloadId}">Open</button>` : ''}
+        ${canReveal ? `<button type="button" class="btn btn-sm" data-modal-reveal="${entry.downloadId}">Show in Folder</button>` : ''}
+        ${canReveal ? `<button type="button" class="btn btn-sm" data-modal-open="${entry.downloadId}">Open</button>` : ''}
         <button type="button" class="btn btn-sm" data-modal-copy="${escapeHtml(entry.fullPath || entry.relativePath)}">Copy Path</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-modal-del="${i}" title="Remove log entry">✕</button>
       </div>
     `;
     container.appendChild(row);
@@ -440,10 +485,18 @@ async function init() {
   $('btn-open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
   $('btn-lib-change-loc').addEventListener('click', () => chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' }));
   $('btn-lib-open-folder').addEventListener('click', async () => {
-    const items = await listSavedDiskFiles(5);
-    const withDl = items.find((i) => i.downloadId);
-    if (withDl) await revealSavedFile({ downloadId: withDl.downloadId });
-    else await openDownloadsFolder();
+    settings = await getSettings();
+    if (settings?.saveMode === 'custom_folder') {
+      chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' });
+      return;
+    }
+    const items = await listSavedDiskFiles(10);
+    const validDl = items.find((i) => i.downloadId && i.exists !== false);
+    if (validDl) {
+      await revealSavedFile({ downloadId: validDl.downloadId, fallbackToDefault: true });
+    } else {
+      await openDownloadsFolder();
+    }
   });
   $('btn-lib-disk-files').addEventListener('click', async () => {
     await renderDiskFilesModal();
@@ -454,23 +507,58 @@ async function init() {
     if (e.target === $('disk-files-modal')) $('disk-files-modal').classList.add('hidden');
   });
   $('btn-disk-open-folder').addEventListener('click', () => openDownloadsFolder());
+  $('btn-disk-clear-missing').addEventListener('click', async () => {
+    const removed = await pruneMissingExportHistory();
+    await renderDiskFilesModal();
+    showToast(removed > 0 ? `Cleared ${removed} moved/missing entries` : 'No missing entries found');
+  });
+  $('btn-disk-clear-all').addEventListener('click', async () => {
+    const ok = await showConfirmDialog({
+      title: 'Clear Saved File Logs',
+      message: 'Remove all saved file history logs? Your actual files on disk will not be deleted.',
+      confirmText: 'Clear Logs',
+      danger: false
+    });
+    if (!ok) return;
+    await eraseAllExtensionDownloadLogs();
+    await renderDiskFilesModal();
+    showToast('Saved file logs cleared');
+  });
   $('btn-disk-change-loc').addEventListener('click', () => chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' }));
   $('disk-modal-search').addEventListener('input', () => renderDiskFilesModal());
   $('disk-modal-list').addEventListener('click', async (e) => {
     const rev = e.target.closest('[data-modal-reveal]');
     if (rev) {
-      await revealSavedFile({ downloadId: Number(rev.dataset.modalReveal) });
+      const r = await revealSavedFile({ downloadId: Number(rev.dataset.modalReveal), fallbackToDefault: true });
+      if (r.missing) {
+        showToast('File moved or deleted — opened Downloads folder');
+        await renderDiskFilesModal();
+      }
       return;
     }
     const op = e.target.closest('[data-modal-open]');
     if (op) {
-      await openSavedFile(Number(op.dataset.modalOpen));
+      const ok = await openSavedFile(Number(op.dataset.modalOpen));
+      if (!ok) {
+        showToast('File no longer exists at that location');
+        await renderDiskFilesModal();
+      }
       return;
     }
     const cp = e.target.closest('[data-modal-copy]');
     if (cp) {
       await navigator.clipboard.writeText(cp.dataset.modalCopy || '');
       showToast('Path copied to clipboard');
+      return;
+    }
+    const delBtn = e.target.closest('[data-modal-del]');
+    if (delBtn) {
+      const entry = currentModalDiskItems[Number(delBtn.dataset.modalDel)];
+      if (entry) {
+        await removeSavedFileEntry(entry);
+        await renderDiskFilesModal();
+        showToast('Removed log entry');
+      }
     }
   });
 
@@ -498,6 +586,10 @@ async function init() {
     refreshLibrary();
   });
   $('btn-batch-dl').addEventListener('click', async () => {
+    if (settings?.saveMode === 'custom_folder') {
+      await ensureCustomFolderAccessIfSelected(settings);
+    }
+    settings = await getSettings();
     let count = 0;
     for (const id of selectedIds) {
       const item = await getCapture(id);
@@ -599,6 +691,9 @@ async function init() {
 
     const dlBtn = e.target.closest('[data-dl]');
     if (dlBtn) {
+      if (settings?.saveMode === 'custom_folder') {
+        await ensureCustomFolderAccessIfSelected(settings);
+      }
       const item = await getCapture(dlBtn.dataset.dl);
       if (item && item.blob) {
         const res = await saveCaptureToDisk(item);
@@ -613,8 +708,20 @@ async function init() {
     const revBtn = e.target.closest('[data-reveal-item]');
     if (revBtn) {
       const item = await getCapture(revBtn.dataset.revealItem);
+      if (item?.lastSaveMethod === 'custom_folder') {
+        await navigator.clipboard.writeText(item.lastSavedPath || '').catch(() => {});
+        await renderDiskFilesModal();
+        $('disk-files-modal').classList.remove('hidden');
+        showToast('Opened saved files viewer (path copied)');
+        return;
+      }
       if (item?.lastDownloadId) {
-        await revealSavedFile({ downloadId: item.lastDownloadId });
+        const r = await revealSavedFile({ downloadId: item.lastDownloadId, fallbackToDefault: false });
+        if (r.missing) {
+          await updateCaptureMeta(item.id, { lastSavedPath: '', lastDownloadId: null, lastSaveMethod: '' });
+          showToast('Saved file was moved or removed from disk.');
+          refreshLibrary();
+        }
       } else if (item?.lastSavedPath) {
         await navigator.clipboard.writeText(item.lastSavedPath).catch(() => {});
         showToast(`Saved path copied: ${item.lastSavedPath}`);

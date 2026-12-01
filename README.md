@@ -56,7 +56,7 @@ This project is inspired by the functionality and workflow design of **[Awesome 
 
 ## 2. Installation Guide (Chrome, Edge, Brave, Opera)
 
-1. Extract `yasin-screenshot-extension.zip` to a permanent folder on your computer (for example, `C:\Extensions\yasin-screenshot`).
+1. Download **`yasin-screenshot-extension.zip`** from the [GitHub Releases](https://github.com/yasinULLAH/yasinScreenshot/releases) page (or extract your local copy) to a permanent folder on your computer (for example, `C:\Extensions\yasin-screenshot`).
 2. Open Google Chrome (or any Chromium browser) and go to `chrome://extensions`.
 3. Turn on **Developer mode** using the toggle in the top-right corner.
 4. Click **Load unpacked** and select the `yasin-screenshot` folder (the folder containing `manifest.json`).
@@ -64,24 +64,43 @@ This project is inspired by the functionality and workflow design of **[Awesome 
 
 ---
 
+## 📸 Screenshots & Visual Walkthrough
+
+| Extension Popup (`Record` & Tab Scope) | Live Floating Recording HUD |
+| :---: | :---: |
+| ![Popup Record Tab](docs/screenshots/popup-record.jpg) | ![Floating Recording HUD](docs/screenshots/recording-hud.jpg) |
+
+| Screenshot Annotation & Beautify Studio | Local Video Editor & GIF Exporter |
+| :---: | :---: |
+| ![Annotation Studio](docs/screenshots/annotation-studio.jpg) | ![Video Editor](docs/screenshots/video-editor.jpg) |
+
+| My Local Library (IndexedDB Gallery) |
+| :---: |
+| ![My Local Library](docs/screenshots/local-library.jpg) |
+
+---
+
 ## 3. Complete Architecture & File Map
 
 | Path | Role & Responsibility |
 | :--- | :--- |
-| `manifest.json` | Manifest V3 definition, permissions (`activeTab`, `tabs`, `scripting`, `storage`, `downloads`, `contextMenus`, `unlimitedStorage`, `notifications`, `tabCapture`), keyboard commands, icons, and service worker registration. |
+| `manifest.json` | Manifest V3 definition (`v2.1.0`), permissions (`activeTab`, `tabs`, `scripting`, `storage`, `downloads`, `contextMenus`, `unlimitedStorage`, `notifications`, `tabCapture`, `desktopCapture`, `offscreen`), keyboard commands, icons, and service worker registration. |
 | `icons/icon16.png` – `icon128.png` | Custom supersampled PNG brand icons for toolbar, extension manager, and notifications. |
-| `lib/settings.js` | Default configuration schema, `chrome.storage.local` persistence, Light/Dark/System theme applier, date/time formatter, filename sanitizer & template expander, byte/duration formatters, and resolution/bitrate presets. |
-| `lib/storage.js` | Promise-based IndexedDB engine (`YasinScreenshotLocalDB`) with two stores: `captures` (persistent local screenshots & videos with thumbnails and metadata) and `staging` (high-capacity transfer buffer for full-page slices, cropped frames, and video snapshots). |
+| `lib/settings.js` | Default configuration schema, `chrome.storage.local` persistence, Light/Dark/System theme applier, date/time formatter, filename sanitizer & template expander, byte/duration formatters, custom modal helpers (`showConfirmDialog` / `showPromptDialog`), and resolution/bitrate presets. |
+| `lib/storage.js` | Promise-based IndexedDB engine (`YasinScreenshotLocalDB`) with two stores: `captures` (persistent local screenshots, GIFs, & videos with thumbnails, tags, and metadata) and `staging` (high-capacity transfer buffer for full-page slices, cropped frames, and video snapshots). |
 | `lib/pdf_export.js` | Zero-dependency pure JavaScript PDF 1.4 binary generator supporting Single-Page Fit and Auto Multi-Page A4 tiling for long full-page screenshots. |
-| `lib/theme.css` | Shared light-first design tokens, full Dark Mode theme variables, buttons, badges, and toast notifications. |
-| `background/service_worker.js` | Central MV3 coordinator for all capture modes, full-page scroll orchestration, delayed countdowns, context menus, keyboard shortcuts, live recording state, and toolbar `REC` / `II` badge updates. |
-| `content/content.js` & `content.css` | Idempotent in-page overlays: Selected Area drag/resize box, Full-Page smart scroll & fixed/sticky header hiding, Visual Countdown overlay, and Live On-Screen Recording Annotation Toolbar with click ripples. |
-| `popup/popup.html`, `.css`, `.js` | Dual-tab (**Capture** & **Record**) extension popup, live recording control banner, quick toggles, library counter, and theme switcher. |
-| `editor/editor.html`, `.css`, `.js` | Complete HTML5 Canvas Screenshot Annotation & Editing Studio (17 tools, transforms, beautify frame, URL/timestamp banner, unlimited undo/redo, PNG/JPG/WebP/PDF/Clipboard/Print export). |
-| `recorder/recorder.html`, `.css`, `.js` | Dedicated Screen & Camera Recorder Studio with Canvas PiP compositing, `AudioContext` Mic+System audio mixer, live VU meter, snapshot grabber, and Desktop/Window Screenshot capture flow. |
-| `video_editor/video_editor.html`, `.css`, `.js` | Client-side Video Player, Timeline Trimmer, Text/Timestamp Overlay Baker, Frame-to-Screenshot Extractor, and WebM/MP4 exporter. |
-| `library/library.html`, `.css`, `.js` | On-device Local Library gallery with tabs (All, Screenshots, Videos, Starred), live search, sorting, local file import, rename, download, and storage management. |
-| `options/options.html`, `.css`, `.js` | Comprehensive Settings & Shortcuts page with live filename preview and JSON settings export/import. |
+| `lib/gif_export.js` | Pure client-side Animated GIF89a encoder with 256-color Global Color Table and LZW compression for exporting trimmed recordings as looping GIFs offline. |
+| `lib/theme.css` | Shared light-first design tokens, full Dark Mode theme variables, buttons, badges, custom modals, and toast notifications. |
+| `background/service_worker.js` | Central MV3 coordinator for all capture modes, full-page scroll orchestration, delayed countdowns, context menus, keyboard shortcuts, live recording state, offscreen lifecycle, desktop capture tab orchestration, and toolbar `REC` / `II` badge updates. |
+| `offscreen/offscreen.html`, `.js` | MV3 Offscreen Document engine for silent zero-tab `tabCapture`, Custom Area, and Camera recordings, Canvas PiP compositing, and `AudioContext` tab audio passthrough. |
+| `content/content.js` & `content.css` | Idempotent in-page overlays: Selected Area drag/resize box (for both screenshots & custom-area video recording), Full-Page smart scroll & fixed/sticky header hiding, Visual Countdown overlay, and Draggable + Collapsible Live On-Screen Recording Annotation HUD with Laser Pointer & click ripples. |
+| `popup/popup.html`, `.css`, `.js` | Dual-tab (**Capture** & **Record**) extension popup, **Tab Capture Scope** selector, live recording control banner (Pause, Mute, Snapshot, Discard, Stop), Recent Captures quick-strip, quick toggles, library counter, and theme switcher. |
+| `editor/editor.html`, `.css`, `.js` | Complete HTML5 Canvas Screenshot Annotation & Editing Studio (19 tools including Magnifier Loupe & Eyedropper, transforms, 6 Beautify gradient frames, URL/timestamp banner, opacity/dashed/layer ordering, unlimited undo/redo, PNG/JPG/WebP/PDF/Clipboard/Print export). |
+| `recorder/recorder.html`, `.css`, `.js`, `timer_worker.js` | Dedicated Screen & Camera Recorder Studio with direct zero-copy video track pass-through, Web Worker unthrottled Canvas PiP compositing (`timer_worker.js`), `AudioContext` Mic+System audio mixer, live VU meter, snapshot grabber, and Desktop/Window Screenshot capture flow. |
+| `video_editor/video_editor.html`, `.css`, `.js` | Client-side Video Player, Interactive Timeline Trimmer (`I`/`O` in/out, click-to-scrub, `Space` play/pause), Text/Timestamp Overlay Baker, Frame-to-Screenshot Extractor, and WebM/MP4/Animated GIF exporter. |
+| `library/library.html`, `.css`, `.js` | On-device Local Library gallery with tabs (All, Screenshots, Videos, Starred), custom tags & tag filter strip, quick lightbox preview, batch multi-select download/delete, live search, sorting, local file import, rename, download, and storage management. |
+| `options/options.html`, `.css`, `.js` | Comprehensive Settings & Shortcuts page including Screen Recorder Defaults (Mode, Tab Scope, Resolution, FPS, Format, Countdown, Mic, System Audio, Webcam PiP), Beautify Defaults, live filename preview, and JSON settings export/import. |
+| `.github/workflows/release.yml` & `.github/scripts/generate_release_notes.cjs` | Automated GitHub Actions release workflow that validates `manifest.json` & all JS modules, packages `yasin-screenshot-extension.zip`, and publishes/updates GitHub Releases with SHA-256 verification. |
 
 ---
 
@@ -89,8 +108,10 @@ This project is inspired by the functionality and workflow design of **[Awesome 
 
 ### 4.1 Dual-Tab Popup Menu (`popup/`)
 - **Primary Tabs**: Switch seamlessly between **Capture** and **Record**. You can set either tab as the default opening tab in **Settings → Default Popup Tab**.
+- **Tab Capture Scope (`This Tab` Mode)**: Choose between **This Tab Only** (silent zero-tab recording) or **Tab + Dialogs & Opened Tabs** (captures the tab along with browser dialog windows, popups, and child tabs opened from it).
 - **Header Controls**: One-click buttons to open **My Local Library**, toggle **Light/Dark Theme** (syncs immediately across all extension pages via `chrome.storage.local`), and open **Settings**.
-- **Active Recording Banner**: Whenever a recording is running, reopening the popup automatically transforms the top area into a live **Recording Control Banner** showing a pulsing red dot, **Pause / Resume**, and **Stop & Save** buttons.
+- **Active Recording Banner**: Whenever a recording is running, reopening the popup automatically transforms the top area into a live **Recording Control Banner** showing a pulsing red dot, elapsed timer, **Snap**, **Mic Mute**, **Pause / Resume**, **Discard**, and **Stop** buttons.
+- **Recent Captures Strip**: Quick-launch strip of your 3 most recent local screenshots or videos right inside the popup.
 - **Footer**: Displays the live count of items stored in **My Local Library** and a direct **Shortcuts** link to `chrome://extensions/shortcuts`.
 
 ### 4.2 Screen Capture Engine (7 Capture Modes)
@@ -118,67 +139,72 @@ Every tool—including features typically gated behind paid plans—is unlocked 
 - **Image Transforms & Presentation**:
   - **Crop (`C`)**: Interactive crop overlay with aspect-ratio presets (`Free`, `16:9`, `4:3`, `1:1`) + **Apply Crop** / **Cancel**.
   - **Resize**: Modal with exact `Width × Height` inputs, **Lock aspect ratio**, and quick scale buttons (`25%`, `50%`, `75%`, `150%`).
-  - **Rotate 90° CW (`↻`)** & **Flip Horizontal (`⇄`)**.
-  - **Beautify**: Wraps the screenshot in a clean indigo-violet-pink gradient backdrop with rounded corners and soft drop shadow.
+  - **Rotate 90° CW (`↻`) / CCW (`↺`)** & **Flip Horizontal (`⇄`) / Vertical (`⇅`)**.
+  - **Beautify**: Wraps the screenshot in one of 6 customizable gradient backdrops (`Ocean`, `Sunset`, `Emerald`, `Aurora`, `Slate`, `Minimal`) with adjustable padding, corner radius, soft drop shadow, and toggleable macOS-style Window Chrome.
   - **Stamp URL**: Toggles a dark footer metadata bar showing `Yasin Screenshot`, the formatted capture timestamp (using your configured Date/Time format), and the source page URL.
 - **Drawing & Markup Tools**:
   - **Pen (`P`)**: Smooth freehand drawing.
   - **Highlighter (`H`)**: Wide semi-transparent marker for emphasizing text.
-  - **Arrow (`A`)**, **Double-Headed Arrow**, and **Straight Line (`L`)**.
-  - **Rectangle (`R`)**, **Rounded Rectangle**, and **Circle / Ellipse (`O`)** — all support both Outlined and Filled modes with independent Stroke & Fill colors.
-  - **Text (`T`)**: Inline floating text editor with **Font Family** (Sans-Serif, Serif, Monospace, Handwritten), **Font Size** (`14px`–`60px`), **Bold**, and toggleable **Text Background Box** (`Text BG`). Double-click existing text to re-edit anytime.
-  - **Speech Callout Bubble**: Rounded callout box with pointer tail and editable caption.
+  - **Arrow (`A`)**, **Double-Headed Arrow**, and **Straight Line (`L`)** (hold `Shift` to snap angles).
+  - **Rectangle (`R`)**, **Rounded Rectangle**, and **Circle / Ellipse (`O`)** — all support both Outlined and Filled modes with independent Stroke & Fill colors, **Opacity (`20%–100%`)**, and **Dashed** strokes (hold `Shift` for perfect squares/circles).
+  - **Text (`T`)**: Inline floating text editor with **Font Family** (Sans-Serif, Serif, Monospace, Handwritten), **Font Size** (`14px`–`60px`), **Bold**, and toggleable **Text Background Box** (`Text BG`). Double-click existing text to re-edit anytime, or drag its corner handle to resize.
+  - **Speech Callout Bubble**: Rounded callout box with pointer tail and editable multi-line caption.
   - **Numbered Step Counter (`N`)**: Auto-incrementing `1`, `2`, `3`… badges for tutorials and bug reports, with a **Reset to 1** button.
-- **Privacy & Focus Tools**:
+- **Privacy, Focus & Inspection Tools**:
   - **Blur / Redact (`B`)**: Three modes — **Pixelate (Mosaic)**, **Gaussian Blur**, and **Solid Blackout** — with adjustable strength slider (`6`–`32`).
   - **Spotlight**: Dims everything outside the drawn rectangle to focus attention on one UI section.
+  - **Magnifier Loupe (`Z`)**: Circular zoom lens (`2×`, `3×`, `4×`) to highlight fine UI details cleanly.
+  - **Eyedropper Color Picker (`I`)**: Click any pixel on the canvas to sample its exact HEX color and copy it to the clipboard.
 - **Stamps & Media**:
   - **Stickers**: 16 built-in crisp emoji/symbol stamps (`✅`, `❌`, `⚠️`, `🐛`, `🔥`, `⭐`, `👍`, `👇`, `👉`, `🔒`, `📌`, `💡`, `✨`, `🎯`, `🚀`, `💬`).
   - **Insert Image**: Pick any local image file (or `Ctrl+V` paste) to stamp as a movable/resizable layer on top of your screenshot.
-- **History, Viewport & Export**:
-  - **Unlimited Undo (`Ctrl+Z`) & Redo (`Ctrl+Y` / `Ctrl+Shift+Z`)**, **Clear All Annotations**.
-  - **Zoom In / Out / Fit to Screen**.
-  - **Export**: **PNG** (lossless), **JPG** (white-flattened with configured quality), **WebP**, **PDF** (pure client-side PDF 1.4, single page or auto multi-page A4), **Copy to Clipboard**, **Print** (clean print CSS hides all toolbars), and **Save to Local Library**.
+- **Layer Ordering, History, Viewport & Export**:
+  - **Layer Ordering (`↑ Front` / `↓ Back`)**, **Duplicate (`Ctrl+D`)**, **Arrow-Key Nudging (`1px` / `Shift+Arrow 10px`)**, **Unlimited Undo (`Ctrl+Z`) & Redo (`Ctrl+Y` / `Ctrl+Shift+Z`)**, **Clear All Annotations**.
+  - **Zoom In / Out / Fit to Screen (`+`, `-`, `0`, `Ctrl+Scroll Wheel`)**.
+  - **Export**: **PNG** (lossless), **JPG** (white-flattened with configured quality), **WebP**, **PDF** (pure client-side PDF 1.4, single page or auto multi-page A4), **Copy to Clipboard (`Ctrl+Shift+C`)**, **Print** (clean print CSS hides all toolbars and scales to fit), and **Save to Local Library (`Ctrl+S`)**.
 
-### 4.4 Local Screen & Camera Recorder Studio (`recorder/`)
+### 4.4 Local Screen & Camera Recorder Studio (`offscreen/` & `recorder/`)
 - **4 Recording Modes**:
-  1. **Desktop / Window**: Record your entire screen or any specific application window.
-  2. **Browser Tab**: Record a browser tab with optional live on-screen drawing toolbar.
-  3. **Custom Area**: Focused cropped region recording.
+  1. **Desktop / Window**: Record your entire screen or any specific application window via `recorder/recorder.html` with direct zero-copy track pass-through (smooth native FPS even when recording in the background) and automatic focus return to your source tab.
+  2. **Browser Tab (`This Tab`)**: Choose **This Tab Only** (silent zero-tab `tabCapture` via `offscreen/`) or **Tab + Dialogs & Opened Tabs** (captures the tab plus dialog windows, popups, and child tabs opened from it).
+  3. **Custom Area**: Interactive on-page drag-to-select recording region (zero-tab via `offscreen/`), or preset/slider crop in Studio Mode.
   4. **Camera Only**: Mirrored webcam recording for face-to-camera explainers.
 - **Quality & Format**: **720p HD** (`3.5 Mbps`), **1080p Full HD** (`6 Mbps`), **4K Ultra HD** (`14 Mbps`); **30 FPS** or **60 FPS**; **WebM (VP9/VP8)** or **MP4 (H.264 when supported by browser)**.
-- **Audio Mixing**: Uses Web `AudioContext` to cleanly mix **Microphone Audio** (with device selector, echo cancellation & noise suppression) and **System / Tab Audio** into one synchronized track, monitored by a real-time **Audio Input Level VU Meter**.
-- **Webcam Picture-in-Picture (PiP)**: Composites your mirrored webcam live onto the recorded video canvas in **Circle** or **Rounded Rect** shape at any of the 4 screen corners.
+- **Audio Mixing**: Uses Web `AudioContext` to cleanly mix **Microphone Audio** (with device selector, echo cancellation & noise suppression) and **System / Tab Audio** (with live speaker passthrough during `tabCapture`) into one synchronized track, monitored by a real-time **Audio Input Level VU Meter**.
+- **Webcam Picture-in-Picture (PiP)**: Composites your mirrored webcam live onto the recorded video canvas using an unthrottled Web Worker / interval timer (`timer_worker.js`) in **Circle** or **Rounded Rect** shape (`Small`, `Medium`, `Large`) at any of the 4 screen corners.
 - **Live Controls**: Countdown (`Off`, `3s`, `5s`, `10s`), **Pause / Resume**, **Mute / Unmute Mic**, **Take Snapshot** (grabs a live PNG frame straight into the Annotation Studio without interrupting the recording!), **Stop & Open Video Editor**, and **Discard**.
 - **Toolbar Badge Sync**: Updates the Chrome extension icon badge to red `REC` while recording and amber `II` while paused.
 
 ### 4.5 Live On-Screen Recording Annotation Toolbar (`content/`)
-When recording a browser tab with **Live Drawing Toolbar** enabled, a floating dark toolbar is injected onto the target tab:
-- **Cursor** (normal interaction), **Pen**, **Highlighter**, **Arrow**, **Rectangle**, **Color Picker**, **Clear Drawings**, **Clicks** (animated red ripple ring on every mouse click!), **Pause / Resume**, and **Stop Recording**.
+When recording with **Floating Recording HUD & Draw** enabled, a sleek draggable dark pill toolbar is injected onto the active tab (and synced automatically across newly activated/opened tabs):
+- **Draggable & Collapsible (`▾` / `▸`)**: Drag smoothly anywhere on screen via the `⋮⋮` grip handle, or collapse it into a compact `[⋮⋮] ● 00:00 [Stop] [▸]` pill to keep your workspace unobstructed.
+- **Cursor** (normal interaction), **Pen**, **Highlighter (`Mark`)**, **Arrow**, **Rectangle (`Rect`)**, **Laser Pointer (`Laser`)**, **Color Picker**, **Undo**, **Clear Drawings**, **Clicks** (animated red ripple ring on every mouse click!), **Snap**, **Mute Mic**, **Pause / Resume**, **Discard (`✕`)**, and **Stop Recording**.
 
-### 4.6 Local Video Editor & Trimmer (`video_editor/`)
+### 4.6 Local Video Editor, Trimmer & GIF Exporter (`video_editor/` & `lib/gif_export.js`)
 Opens automatically when a recording finishes (or when opening any video from My Local Library):
-- **Playback Controls**: Native video player + **Playback Speed** (`0.5x`, `1.0x`, `1.25x`, `1.5x`, `2.0x`) + live playhead timer.
-- **Timeline Trimmer**: Start & End range sliders with live duration readout and **Preview Trim Range** button.
-- **Video Annotation Overlay**: Add a **Caption / Watermark Text** (Top or Bottom center) and/or a running **Timestamp Overlay** baked directly into the exported video.
-- **100% Local Export**: Re-encodes the trimmed/annotated range locally in-browser via Canvas + `captureStream` + `MediaRecorder`, automatically saves the trimmed copy to **My Local Library**, and downloads it to disk.
+- **Playback Controls**: Native video player + **Playback Speed** (`0.5x`, `1.0x`, `1.25x`, `1.5x`, `2.0x`), **`Space`** Play/Pause, **`←` / `→`** 0.5s frame stepping, and live playhead timer.
+- **Interactive Timeline Trimmer**: Click anywhere on the visual timeline track to scrub, set **In (`I`) / Out (`O`)** at the playhead, adjust Start & End range sliders with live duration readout, and **Preview Trim Range**.
+- **Video Annotation Overlay & Audio**: Add a **Caption / Watermark Text** (Top or Bottom center), toggle a running **Timestamp Overlay** baked directly into the exported video, or **Mute Audio in Export**.
+- **100% Local Export (`WebM` / `MP4` / `Animated GIF`)**: Re-encodes the trimmed/annotated range locally in-browser via Canvas + `captureStream` + `MediaRecorder` — or exports a looping **Animated GIF89a** (`8–15 FPS`, `480/640/800 px` max width) via `lib/gif_export.js` — and automatically saves the result to **My Local Library** and downloads it to disk.
 - **Grab Frame**: Captures the exact video frame at the current playhead and opens it immediately in the **Screenshot Annotation Studio**.
 - **Rename, Download Original, or Delete**.
 
 ### 4.7 My Local Library (`library/`)
 Replaces cloud workspaces with a fast, private on-device IndexedDB dashboard:
 - **Filter Tabs**: **All**, **Screenshots**, **Videos**, and **★ Starred** (with live counts).
-- **Search & Sort**: Instant search across titles and source URLs; sort by **Newest First**, **Oldest First**, **Name (A–Z)**, or **Largest First**.
+- **Tags & Quick Lightbox Preview**: Add custom comma-separated tags (`Tags`), filter via the dynamic **Tag Strip**, and click any card thumbnail to open a full-screen **Lightbox Preview** (`Esc` to close).
+- **Batch Multi-Select**: Select multiple items to **Batch Download** or **Batch Delete** in one click.
+- **Search & Sort**: Instant search across titles, source URLs, and tags; sort by **Newest First**, **Oldest First**, **Name (A–Z)**, or **Largest First**.
 - **Storage Meter**: Displays exact item count and total MB/KB stored locally on-device, plus **Clear All Local Captures**.
-- **Card Actions**: Click any thumbnail or **Edit** to reopen in the Screenshot Editor or Video Editor; **Save** to download; **Rename**; **Star**; or **Del** to remove.
-- **Import Image / Video**: Import existing local images or videos into your library.
+- **Card Actions**: Click any thumbnail or **Edit** to reopen in the Screenshot Editor or Video Editor; **Save** to download; **Tags**; **Rename**; **Star**; or **Del** to remove.
+- **Import Image / Video**: Import existing local images or videos into your library (with automatic video thumbnail extraction).
 
 ### 4.8 Settings, Shortcuts & JSON Backup (`options/`)
 Every setting persists locally in `chrome.storage.local` and takes effect immediately across all modules:
-- **General**: Default Popup Tab (`Capture` / `Record`), Theme (`Light` / `Dark` / `System`), Right-Click Context Menus toggle (dynamically rebuilds Chrome context menus on change), Auto-Save to Local Library toggle.
-- **Screenshot**: Default Image Format (`PNG` / `JPG` / `WebP`), Quality Slider (`60%–100%`), PDF Layout (`Auto` / `Single Page` / `A4 Multi-Page`), Auto-Download, Skip Annotating, Auto-Copy to Clipboard, Delayed Capture Countdown (`3s` / `5s` / `10s`), Hide Fixed/Sticky Headers, Full-Page Scroll Delay (`200–1200 ms`).
+- **General**: Default Popup Tab (`Capture` / `Record`), Theme (`Light` / `Dark` / `System`), Beautify Backdrop & Window Frame defaults, Right-Click Context Menus toggle (dynamically rebuilds Chrome context menus on change), Auto-Save to Local Library toggle.
+- **Screenshot**: Default Image Format (`PNG` / `JPG` / `WebP`), Quality Slider (`60%–100%`), PDF Layout (`Auto` / `Single Page` / `A4 Multi-Page`), Auto-Download, Skip Annotating, Auto-Copy to Clipboard, Delayed Capture Countdown (`3s` / `5s` / `10s`), Hide Fixed/Sticky Headers, Full-Page Scroll Delay (`300–1200 ms`).
 - **Naming & Timestamp**: Auto-stamp Timestamp & URL toggle, custom **Date/Time Format** (`YYYY`, `MM`, `DD`, `HH`, `hh`, `mm`, `ss`, `A`), custom **Filename Template** (`{date}`, `{time}`, `{title}`, `{domain}`) with live preview.
-- **Screen Recorder Defaults**: Default Resolution, FPS, Format, Webcam Shape & Corner, Live Drawing Toolbar toggle.
+- **Screen Recorder Defaults**: Default Recording Mode (`Desktop`, `This Tab`, `Custom Area`, `Camera Only`), Default This Tab Scope (`This Tab Only` / `Tab + Dialogs & Opened Tabs`), Resolution (`720p`, `1080p`, `4K`), FPS (`30`, `60`), Format (`WebM`, `MP4`), Recording Countdown, Microphone toggle, System/Tab Audio toggle, Embed Webcam toggle, Webcam Shape/Size/Corner/Mirror, Live Drawing Toolbar toggle.
 - **Keyboard Shortcuts**: Lists all 4 built-in commands with a direct button to customize them in `chrome://extensions/shortcuts`.
 - **Backup & Maintenance**: Export/Import Settings as JSON, view local storage usage, Reset Defaults, or Clear Local Library.
 
@@ -202,13 +228,21 @@ Every setting persists locally in `chrome.storage.local` and takes effect immedi
 
 ## 7. Quality Assurance & Automated Verification
 
-Verified with an automated 27-point test suite covering:
-- Manifest V3 schema & asset integrity
-- Node.js syntax verification across all 11 JS modules
-- MV3 CSP compliance (zero inline handlers, zero `eval`) & 100% offline compliance (zero external URLs/fetches)
-- Complete HTML ↔ JS DOM ID cross-reference audit across all 6 UI pages
+Verified with an automated verification suite and CI/CD pipeline (`.github/workflows/release.yml`):
+- Manifest V3 schema & asset integrity (`v2.1.0`)
+- Node.js syntax verification (`node --check`) across all 14 JS modules
+- MV3 CSP compliance (zero inline scripts, zero inline handlers, zero `eval`) & 100% offline compliance (zero external URLs/fetches)
+- Complete HTML ↔ JS DOM ID cross-reference audit across all 7 UI pages
 - Full `chrome.runtime.sendMessage` and `chrome.tabs.sendMessage` contract audit
-- Unit tests for Date/Time formatting, Filename sanitization/token expansion, Byte/Duration formatting, and multi-page PDF 1.4 binary generation verified with `pypdf`.
+- Automated GitHub Releases building `yasin-screenshot-extension.zip` with SHA-256 verification and installation instructions.
+
+---
+
+### 3.1–3.7 اردو اپڈیٹ خلاصہ (v2.1.0 کے نئے فیچرز)
+- **This Tab Scope (نیا فیچر):** **This Tab** موڈ میں اب آپ چن سکتے ہیں کہ صرف موجودہ ٹیب ریکارڈ ہو (**This Tab Only**) یا اس ٹیب سے کھلنے والی ڈائیلاگ ونڈوز اور نئے ٹیبز بھی ریکارڈ ہوں (**Tab + Dialogs & Opened Tabs**).
+- **فلوٹنگ کنٹرول بار (Collapsible & Draggable HUD):** ریکارڈنگ کے دوران نیچے موجود کنٹرول بار کو `⋮⋮` سے اسکرین پر کہیں بھی آزادانہ گھسیٹ کر لے جایا جا سکتا ہے اور `▾` / `▸` بٹن سے چھوٹا (Collapse) یا بڑا (Expand) کیا جا سکتا ہے، اور اس میں **Laser Pointer**، **Undo** اور **Snap** بھی شامل ہیں۔
+- **ایڈیٹر اور ویڈیو ایڈیٹر:** تصویر ایڈیٹر میں **Loupe (میگنیفائر `Z`)**، **Eyedropper (`I`)**، **Opacity** اور **Layer Front/Back**، اور ویڈیو ایڈیٹر میں **Animated GIF** ایکسپورٹ، کلک ایبل ٹائم لائن، اور `Space` پلے/پاز شارٹ کٹ شامل ہیں۔
+- **میری لائبریری اور سیٹنگز:** لائبریری میں **Tags**، **Batch Download/Delete** اور **Lightbox Preview**، اور سیٹنگز میں تمام ریکارڈر ڈیفالٹس شامل ہیں۔
 
 ---
 ---

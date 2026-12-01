@@ -193,9 +193,12 @@
 
 #yasin-live-toolbar {
   position: fixed !important;
-  bottom: 20px !important;
-  left: 50% !important;
-  transform: translateX(-50%) !important;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content !important;
+  height: auto !important;
+  max-width: calc(100vw - 16px) !important;
   z-index: 2147483647 !important;
   display: flex !important;
   align-items: center !important;
@@ -208,6 +211,21 @@
   color: #ffffff !important;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   backdrop-filter: blur(8px) !important;
+  user-select: none !important;
+}
+
+#yasin-live-toolbar.yasin-hud-dragging .yasin-drag-grip {
+  cursor: grabbing !important;
+}
+
+.yasin-hud-controls {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+}
+
+#yasin-live-toolbar.yasin-hud-collapsed .yasin-hud-controls {
+  display: none !important;
 }
 
 .yasin-drag-grip {

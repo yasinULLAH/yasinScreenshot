@@ -473,26 +473,29 @@
     toolbar.innerHTML = `
       <span class="yasin-drag-grip" title="Drag HUD">⋮⋮</span>
       <span class="yasin-hud-status"><span class="yasin-hud-dot" id="yasin-hud-dot"></span><span id="yasin-hud-timer">00:00</span></span>
-      <div class="yasin-hud-sep"></div>
-      <button type="button" data-act="toggle-draw" title="Toggle Drawing Tools">Draw</button>
-      <div class="yasin-draw-tray ${cfg.showDrawTools ? '' : 'yasin-hidden'}" id="yasin-draw-tray">
-        <button type="button" data-tool="cursor" class="active" title="Mouse Cursor">Cursor</button>
-        <button type="button" data-tool="pen" title="Pen">Pen</button>
-        <button type="button" data-tool="highlighter" title="Highlighter">Mark</button>
-        <button type="button" data-tool="arrow" title="Arrow">Arrow</button>
-        <button type="button" data-tool="rect" title="Rect">Rect</button>
-        <button type="button" data-tool="laser" title="Laser Pointer">Laser</button>
-        <input type="color" id="yasin-live-color" value="#ef4444" title="Color">
-        <button type="button" data-act="undo" title="Undo">Undo</button>
-        <button type="button" data-act="clear" title="Clear">Clear</button>
-        <button type="button" data-act="clicks" class="active" title="Click Ripple">Clicks</button>
+      <div class="yasin-hud-controls" id="yasin-hud-controls">
+        <div class="yasin-hud-sep"></div>
+        <button type="button" data-act="toggle-draw" title="Toggle Drawing Tools">Draw</button>
+        <div class="yasin-draw-tray ${cfg.showDrawTools ? '' : 'yasin-hidden'}" id="yasin-draw-tray">
+          <button type="button" data-tool="cursor" class="active" title="Mouse Cursor">Cursor</button>
+          <button type="button" data-tool="pen" title="Pen">Pen</button>
+          <button type="button" data-tool="highlighter" title="Highlighter">Mark</button>
+          <button type="button" data-tool="arrow" title="Arrow">Arrow</button>
+          <button type="button" data-tool="rect" title="Rect">Rect</button>
+          <button type="button" data-tool="laser" title="Laser Pointer">Laser</button>
+          <input type="color" id="yasin-live-color" value="#ef4444" title="Color">
+          <button type="button" data-act="undo" title="Undo">Undo</button>
+          <button type="button" data-act="clear" title="Clear">Clear</button>
+          <button type="button" data-act="clicks" class="active" title="Click Ripple">Clicks</button>
+        </div>
+        <div class="yasin-hud-sep"></div>
+        <button type="button" data-act="snapshot" title="Take Snapshot">Snap</button>
+        <button type="button" data-act="mute" id="yasin-hud-mute" title="Mute / Unmute Mic">${cfg.muted ? 'Unmute' : 'Mic'}</button>
+        <button type="button" data-act="pause" id="yasin-hud-pause" title="Pause / Resume">${cfg.paused ? 'Resume' : 'Pause'}</button>
+        <button type="button" data-act="discard" title="Discard Recording">✕</button>
       </div>
-      <div class="yasin-hud-sep"></div>
-      <button type="button" data-act="snapshot" title="Take Snapshot">Snap</button>
-      <button type="button" data-act="mute" id="yasin-hud-mute" title="Mute / Unmute Mic">${cfg.muted ? 'Unmute' : 'Mic'}</button>
-      <button type="button" data-act="pause" id="yasin-hud-pause" title="Pause / Resume">${cfg.paused ? 'Resume' : 'Pause'}</button>
-      <button type="button" data-act="discard" title="Discard Recording">✕</button>
       <button type="button" data-act="stop" class="stop-btn" title="Stop &amp; Save Recording">Stop</button>
+      <button type="button" data-act="toggle-collapse" id="yasin-hud-collapse" title="Collapse / Expand Bar">▾</button>
     `;
 
     document.documentElement.append(canvas, toolbar);
@@ -520,35 +523,47 @@
     timerTick();
     const timerHandle = setInterval(timerTick, 500);
 
-    // Draggable HUD
     let draggingBar = false;
+    let hasMovedBar = false;
     let barOffX = 0;
     let barOffY = 0;
     const grip = toolbar.querySelector('.yasin-drag-grip');
 
+    function setToolbarPosition(x, y) {
+      const maxX = Math.max(8, window.innerWidth - toolbar.offsetWidth - 8);
+      const maxY = Math.max(8, window.innerHeight - toolbar.offsetHeight - 8);
+      const nx = Math.max(8, Math.min(maxX, x));
+      const ny = Math.max(8, Math.min(maxY, y));
+      toolbar.style.setProperty('transform', 'none', 'important');
+      toolbar.style.setProperty('bottom', 'auto', 'important');
+      toolbar.style.setProperty('left', `${nx}px`, 'important');
+      toolbar.style.setProperty('top', `${ny}px`, 'important');
+    }
+
     function onGripDown(e) {
       e.preventDefault();
+      try { grip.setPointerCapture(e.pointerId); } catch {}
       const rect = toolbar.getBoundingClientRect();
       draggingBar = true;
+      hasMovedBar = true;
       barOffX = e.clientX - rect.left;
       barOffY = e.clientY - rect.top;
-      toolbar.style.transform = 'none';
-      toolbar.style.bottom = 'auto';
-      toolbar.style.left = `${rect.left}px`;
-      toolbar.style.top = `${rect.top}px`;
+      toolbar.classList.add('yasin-hud-dragging');
+      setToolbarPosition(rect.left, rect.top);
     }
 
     function onWindowMove(e) {
       if (draggingBar) {
-        const nx = Math.max(8, Math.min(window.innerWidth - toolbar.offsetWidth - 8, e.clientX - barOffX));
-        const ny = Math.max(8, Math.min(window.innerHeight - toolbar.offsetHeight - 8, e.clientY - barOffY));
-        toolbar.style.left = `${nx}px`;
-        toolbar.style.top = `${ny}px`;
+        setToolbarPosition(e.clientX - barOffX, e.clientY - barOffY);
       }
     }
 
-    function onWindowUp() {
-      draggingBar = false;
+    function onWindowUp(e) {
+      if (draggingBar) {
+        draggingBar = false;
+        toolbar.classList.remove('yasin-hud-dragging');
+        try { grip.releasePointerCapture(e.pointerId); } catch {}
+      }
       if (drawing) {
         drawing = false;
         snapshot = null;
@@ -570,6 +585,10 @@
       canvas.height = window.innerHeight;
       ctx.drawImage(prev, 0, 0);
       undoSnapshots.length = 0;
+      if (hasMovedBar) {
+        const rect = toolbar.getBoundingClientRect();
+        setToolbarPosition(rect.left, rect.top);
+      }
     }
 
     function onWindowClick(e) {
@@ -676,6 +695,14 @@
         tool = btn.dataset.tool;
         toolbar.querySelectorAll('button[data-tool]').forEach((b) => b.classList.toggle('active', b === btn));
         canvas.classList.toggle('drawing-active', tool !== 'cursor');
+      } else if (btn.dataset.act === 'toggle-collapse') {
+        const collapsed = toolbar.classList.toggle('yasin-hud-collapsed');
+        btn.textContent = collapsed ? '▸' : '▾';
+        btn.title = collapsed ? 'Expand Bar' : 'Collapse Bar';
+        if (hasMovedBar) {
+          const rect = toolbar.getBoundingClientRect();
+          setToolbarPosition(rect.left, rect.top);
+        }
       } else if (btn.dataset.act === 'toggle-draw') {
         const tray = toolbar.querySelector('#yasin-draw-tray');
         tray.classList.toggle('yasin-hidden');

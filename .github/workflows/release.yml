@@ -49,6 +49,7 @@ jobs:
           rm -f yasin-screenshot-extension.zip
           zip -r yasin-screenshot-extension.zip \
             manifest.json \
+            LICENSE \
             background \
             content \
             editor \

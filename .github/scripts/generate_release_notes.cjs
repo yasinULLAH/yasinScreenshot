@@ -76,6 +76,12 @@ ${changelog}
 ### Package Verification
 - **Asset:** \`yasin-screenshot-extension.zip\`${zipSize ? ` (${zipSize})` : ''}
 - **SHA-256:** \`${sha256}\`
+
+---
+
+### Copyright & License
+Copyright (c) 2026 **Yasin Ullah (Bannu Software Solutions)**. All Rights Reserved.  
+Copying, modification, reuse, or redistribution is strictly prohibited without prior written permission and explicit attribution to the original author (**Yasin Ullah**). See \`LICENSE\` for full terms.
 `;
 
 fs.writeFileSync('release_notes.md', notes, 'utf8');

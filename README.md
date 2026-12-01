@@ -333,3 +333,13 @@ Verified with an automated verification suite and CI/CD pipeline (`.github/workf
 
 **Yasin Ullah** – Bannu Software Solutions  
 📱 WhatsApp: 0336-1593533
+
+---
+
+### ©️ Copyright & License / کاپی رائٹ اور لائسنس
+
+**Copyright © 2026 Yasin Ullah (Bannu Software Solutions). All Rights Reserved.**
+
+Copying, modifying, adapting, translating, redistributing, selling, or reusing any part of this application, source code, UI, or assets without prior written permission and explicit attribution to the original author (**Yasin Ullah**) is **strictly prohibited**. See the [LICENSE](LICENSE) file for full legal terms.
+
+> **کاپی رائٹ نوٹس:** اس ایپ، اس کے سورس کوڈ، ڈیزائن یا کسی بھی حصے کو اصل مصنف (**یاسین اللہ — Yasin Ullah**) کی تحریری اجازت اور باقاعدہ حوالہ/انتساب (Attribution) کے بغیر کاپی کرنا، تبدیل کرنا، دوبارہ استعمال کرنا یا آگے تقسیم کرنا **سختی سے ممنوع** ہے۔ مکمل شرائط کے لیے [LICENSE](LICENSE) فائل ملاحظہ کریں۔

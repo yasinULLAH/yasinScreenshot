@@ -66,4 +66,7 @@
 
 *Building privacy-first, local-ready software and browser tools*
 
+**Copyright © 2026 Yasin Ullah (Bannu Software Solutions). All Rights Reserved.**  
+Unauthorized copying, modification, reuse, or redistribution without prior written permission and attribution to **Yasin Ullah** is strictly prohibited. See [LICENSE](LICENSE).
+
 &lt;/div&gt;

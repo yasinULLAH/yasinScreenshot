@@ -1,5 +1,5 @@
 const fs = require('fs');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
 const version = manifest.version || '2.1.0';
@@ -9,15 +9,19 @@ const sha256 = process.env.ZIP_SHA256 || '';
 
 let prevTag = '';
 try {
-  prevTag = execSync(`git describe --tags --abbrev=0 "${tag}^"`, { stdio: ['ignore', 'pipe', 'ignore'] })
+  prevTag = execFileSync('git', ['describe', '--tags', '--abbrev=0', `${tag}^`], {
+    stdio: ['ignore', 'pipe', 'ignore']
+  })
     .toString()
     .trim();
 } catch {}
 
 let changelog = '';
 try {
-  const range = prevTag ? `${prevTag}..HEAD` : '-n 15';
-  changelog = execSync(`git log ${range} --pretty=format:"- %s (\`%h\`)" --no-merges`, { encoding: 'utf8' }).trim();
+  const args = prevTag
+    ? ['log', `${prevTag}..HEAD`, '--pretty=format:- %s (`%h`)', '--no-merges']
+    : ['log', '-n', '15', '--pretty=format:- %s (`%h`)', '--no-merges'];
+  changelog = execFileSync('git', args, { encoding: 'utf8' }).trim();
 } catch {}
 
 if (!changelog) {

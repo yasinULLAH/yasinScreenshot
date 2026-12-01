@@ -14,7 +14,7 @@
         <img src="../icons/icon48.png" alt="Yasin Screenshot" class="logo-md">
         <div>
           <h1>Yasin Screenshot Settings</h1>
-          <span class="badge-free">100% Free &amp; Local • All Features Unlocked • Zero Cloud / Telemetry</span>
+          <span class="badge-free">v2.0 • 100% Free &amp; Local • All Features Unlocked • Zero Cloud / Telemetry</span>
         </div>
       </div>
       <div class="header-actions">
@@ -49,6 +49,29 @@
             <option value="system">System Default</option>
           </select>
         </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Default Beautify Preset</strong>
+            <p>Gradient backdrop used when clicking Beautify in the Annotation Studio.</p>
+          </div>
+          <select id="opt-beautify-preset">
+            <option value="ocean">Ocean Blue</option>
+            <option value="sunset">Sunset Glow</option>
+            <option value="emerald">Emerald Mint</option>
+            <option value="aurora">Aurora Sky</option>
+            <option value="slate">Studio Slate</option>
+            <option value="minimal">Clean Frost</option>
+          </select>
+        </div>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Include Window Chrome in Beautify</strong>
+            <p>Adds a clean macOS-style title bar above beautified screenshots.</p>
+          </div>
+          <input type="checkbox" id="opt-beautify-frame">
+        </label>
 
         <label class="setting-row toggle">
           <div>
@@ -148,10 +171,10 @@
 
         <div class="setting-row">
           <div>
-            <strong>Full-Page Scroll Delay (<span id="val-scroll-delay">320</span> ms)</strong>
+            <strong>Full-Page Scroll Delay (<span id="val-scroll-delay">420</span> ms)</strong>
             <p>Increase if lazy-loaded images need extra time to render while scrolling.</p>
           </div>
-          <input type="range" id="opt-scroll-delay" min="200" max="1200" step="40" value="320">
+          <input type="range" id="opt-scroll-delay" min="300" max="1200" step="40" value="420">
         </div>
       </section>
 
@@ -218,13 +241,18 @@
 
         <div class="setting-row">
           <div>
-            <strong>Webcam PiP Shape &amp; Corner</strong>
-            <p>Default position and frame when embedding your webcam.</p>
+            <strong>Webcam PiP Shape, Size &amp; Corner</strong>
+            <p>Default frame, size, and position when embedding your webcam.</p>
           </div>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <select id="opt-cam-shape">
               <option value="circle">Circle</option>
               <option value="rounded">Rounded</option>
+            </select>
+            <select id="opt-cam-size">
+              <option value="small">Small</option>
+              <option value="medium">Medium</option>
+              <option value="large">Large</option>
             </select>
             <select id="opt-cam-pos">
               <option value="bottom-left">Bottom-Left</option>
@@ -237,8 +265,16 @@
 
         <label class="setting-row toggle">
           <div>
+            <strong>Mirror Webcam Horizontally</strong>
+            <p>Flips webcam feed like a natural mirror during recordings.</p>
+          </div>
+          <input type="checkbox" id="opt-cam-mirror">
+        </label>
+
+        <label class="setting-row toggle">
+          <div>
             <strong>Show Live Drawing Toolbar While Recording</strong>
-            <p>Draw arrows, pen marks, and click highlights live on browser tabs.</p>
+            <p>Draw arrows, pen marks, laser pointer, and click highlights live on browser tabs.</p>
           </div>
           <input type="checkbox" id="opt-live-toolbar">
         </label>

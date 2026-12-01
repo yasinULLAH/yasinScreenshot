@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Yasin Screenshot — Local Video Editor &amp; Trimmer</title>
+  <title>Yasin Screenshot — Local Video Editor &amp; GIF Exporter</title>
   <link rel="stylesheet" href="../lib/theme.css">
   <link rel="stylesheet" href="video_editor.css">
 </head>
@@ -12,14 +12,14 @@
     <header class="ved-header">
       <div class="header-left">
         <img src="../icons/icon32.png" alt="Yasin Screenshot" class="logo-sm">
-        <input type="text" id="video-title" class="title-input" value="Untitled Recording">
-        <span id="video-meta" class="meta-pill">00:00 • 0 MB</span>
+        <input type="text" id="video-title" class="title-input" value="Untitled Recording" aria-label="Recording Title">
+        <span id="video-meta" class="meta-pill">00:00 • 0 B</span>
       </div>
       <div class="header-right">
         <button id="btn-grab-frame" class="btn" title="Capture current video frame into Screenshot Editor">Grab Frame</button>
-        <button id="btn-dl-original" class="btn btn-primary">Download Video</button>
+        <button id="btn-dl-original" class="btn btn-primary">Download Original</button>
         <button id="btn-open-library" class="btn">My Local Library</button>
-        <button id="btn-delete" class="btn btn-ghost" style="color:var(--danger);">Delete</button>
+        <button id="btn-delete" class="btn btn-soft-danger">Delete</button>
       </div>
     </header>
 
@@ -31,26 +31,41 @@
           <div id="overlay-preview-text" class="overlay-preview-text hidden"></div>
         </div>
 
-        <div class="playback-bar">
-          <button id="btn-play-trim" class="btn">▶ Preview Trim Range</button>
-          <div class="speed-group">
-            <label for="sel-speed">Speed</label>
-            <select id="sel-speed">
-              <option value="0.5">0.5x</option>
-              <option value="1" selected>1.0x</option>
-              <option value="1.25">1.25x</option>
-              <option value="1.5">1.5x</option>
-              <option value="2">2.0x</option>
-            </select>
+        <!-- Visual Trim Range Bar -->
+        <div class="timeline-card">
+          <div class="timeline-track" id="timeline-track">
+            <div class="timeline-selection" id="timeline-selection"></div>
+            <div class="timeline-playhead" id="timeline-playhead"></div>
           </div>
-          <span id="playhead-readout" class="readout">00:00 / 00:00</span>
+          <div class="playback-bar">
+            <div class="playback-left">
+              <button id="btn-play-trim" class="btn btn-sm">▶ Preview Trim</button>
+              <button id="btn-set-in" class="btn btn-sm" title="Set Trim Start at Playhead (I)">Set In [</button>
+              <button id="btn-set-out" class="btn btn-sm" title="Set Trim End at Playhead (O)">Set Out ]</button>
+              <button id="btn-step-back" class="btn btn-sm btn-icon" title="Step Back 0.5s (←)">‹</button>
+              <button id="btn-step-fwd" class="btn btn-sm btn-icon" title="Step Forward 0.5s (→)">›</button>
+            </div>
+            <div class="playback-right">
+              <div class="speed-group">
+                <label for="sel-speed">Speed</label>
+                <select id="sel-speed">
+                  <option value="0.5">0.5x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+              </div>
+              <span id="playhead-readout" class="readout">00:00 / 00:00</span>
+            </div>
+          </div>
         </div>
       </section>
 
       <!-- Right Editing & Trimming Panel -->
       <aside class="edit-panel">
         <div class="card">
-          <h3>✂ Trim Video (100% Local)</h3>
+          <h3>Trim Video Range</h3>
           <div class="range-row">
             <label>Start: <strong id="trim-start-label">00:00</strong></label>
             <input type="range" id="trim-start" min="0" max="100" step="0.1" value="0">
@@ -63,9 +78,9 @@
         </div>
 
         <div class="card">
-          <h3>🖍 Video Annotation Overlay</h3>
+          <h3>Video Overlay &amp; Audio</h3>
           <label class="field-label" for="overlay-text">Caption / Watermark Text (Optional)</label>
-          <input type="text" id="overlay-text" class="text-input" placeholder="e.g. Demo Walkthrough — v1.0">
+          <input type="text" id="overlay-text" class="text-input" placeholder="e.g. Product Demo — v2.0">
           <div class="inline-row">
             <label for="overlay-pos">Position</label>
             <select id="overlay-pos">
@@ -77,18 +92,44 @@
             <span>Add Timestamp Overlay</span>
             <input type="checkbox" id="chk-video-ts">
           </label>
+          <label class="chk-row">
+            <span>Mute Audio in Export</span>
+            <input type="checkbox" id="chk-mute-export">
+          </label>
         </div>
 
         <div class="card">
-          <h3>💾 Export Edited Clip</h3>
+          <h3>Export Edited Clip</h3>
           <div class="inline-row">
             <label for="export-format">Format</label>
             <select id="export-format">
-              <option value="webm">WebM (Fast Local)</option>
-              <option value="mp4">MP4 (If Browser Supports)</option>
+              <option value="webm">WebM Video (Fast Local)</option>
+              <option value="mp4">MP4 Video (If Supported)</option>
+              <option value="gif">Animated GIF (Local)</option>
             </select>
           </div>
-          <button id="btn-export-trimmed" class="btn btn-primary" style="width:100%;">Export Trimmed / Annotated Video</button>
+
+          <div id="gif-options" class="gif-options hidden">
+            <div class="inline-row">
+              <label for="gif-fps">GIF Frame Rate</label>
+              <select id="gif-fps">
+                <option value="8">8 FPS (Smallest)</option>
+                <option value="10" selected>10 FPS (Balanced)</option>
+                <option value="12">12 FPS (Smooth)</option>
+                <option value="15">15 FPS (High)</option>
+              </select>
+            </div>
+            <div class="inline-row">
+              <label for="gif-width">GIF Max Width</label>
+              <select id="gif-width">
+                <option value="480">480 px</option>
+                <option value="640" selected>640 px</option>
+                <option value="800">800 px</option>
+              </select>
+            </div>
+          </div>
+
+          <button id="btn-export-trimmed" class="btn btn-primary" style="width:100%;">Export Edited Clip</button>
           <div id="export-progress-wrap" class="progress-wrap hidden">
             <div class="progress-bar"><div id="export-progress-fill" class="progress-fill"></div></div>
             <span id="export-progress-text">Processing locally… 0%</span>

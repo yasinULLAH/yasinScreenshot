@@ -1,10 +1,11 @@
 /**
- * Yasin Screenshot — Content Script
+ * Yasin Screenshot v2.0 — Content Script
  * Powers:
- * 1) Selected Area Capture (drag, resize, live WxH, Capture/Copy/Download)
- * 2) Full-Page Smart Scrolling Capture (with automatic fixed/sticky element hiding)
- * 3) Visual Countdown Overlay for Delayed Capture
- * 4) Live On-Screen Recording Annotation Toolbar & Click Highlighting
+ * 1) Selected Area Capture (drag, resize, Shift-square, Enter confirm, Capture/Copy/Download)
+ * 2) Full-Page Smart Scrolling Capture (with fixed/sticky hiding & scrollable container support)
+ * 3) Visual Countdown Overlay for Delayed Capture (XSS-safe textContent + Cancel)
+ * 4) Draggable Live On-Screen Recording Annotation Toolbar (Pen, True-Alpha Highlighter,
+ *    Arrow, Rect, Laser Pointer, Undo, Click Ripple, Pause/Stop, zero leaked listeners)
  */
 (() => {
   if (window.__YASIN_SCREENSHOT_LOADED__) return;
@@ -26,7 +27,7 @@
 
     const hint = document.createElement('div');
     hint.id = 'yasin-area-hint';
-    hint.textContent = 'Drag to select an area • Press Esc to cancel';
+    hint.textContent = 'Drag to select an area • Hold Shift for square • Enter to capture • Esc to cancel';
 
     const box = document.createElement('div');
     box.id = 'yasin-area-box';
@@ -77,7 +78,7 @@
       dims.textContent = `${Math.round(rect.w)} × ${Math.round(rect.h)} px`;
 
       toolbar.style.display = 'flex';
-      const tbW = toolbar.offsetWidth || 300;
+      const tbW = toolbar.offsetWidth || 310;
       const tbH = toolbar.offsetHeight || 40;
       let tx = rect.x + rect.w - tbW;
       let ty = rect.y + rect.h + 10;
@@ -115,11 +116,20 @@
       const cy = Math.max(0, Math.min(window.innerHeight, e.clientY));
 
       if (mode === 'draw') {
+        let dx = cx - startX;
+        let dy = cy - startY;
+        if (e.shiftKey) {
+          const side = Math.max(Math.abs(dx), Math.abs(dy));
+          dx = Math.sign(dx || 1) * side;
+          dy = Math.sign(dy || 1) * side;
+        }
+        const ex = Math.max(0, Math.min(window.innerWidth, startX + dx));
+        const ey = Math.max(0, Math.min(window.innerHeight, startY + dy));
         rect = {
-          x: Math.min(startX, cx),
-          y: Math.min(startY, cy),
-          w: Math.abs(cx - startX),
-          h: Math.abs(cy - startY)
+          x: Math.min(startX, ex),
+          y: Math.min(startY, ey),
+          w: Math.abs(ex - startX),
+          h: Math.abs(ey - startY)
         };
       } else if (mode === 'move') {
         const dx = cx - startX;
@@ -130,15 +140,15 @@
         let { x, y, w, h } = origRect;
         const dx = cx - startX;
         const dy = cy - startY;
-        if (resizeDir.includes('e')) w = Math.max(12, origRect.w + dx);
-        if (resizeDir.includes('s')) h = Math.max(12, origRect.h + dy);
+        if (resizeDir.includes('e')) w = Math.max(12, Math.min(window.innerWidth - x, origRect.w + dx));
+        if (resizeDir.includes('s')) h = Math.max(12, Math.min(window.innerHeight - y, origRect.h + dy));
         if (resizeDir.includes('w')) {
-          const nx = Math.min(origRect.x + origRect.w - 12, origRect.x + dx);
+          const nx = Math.max(0, Math.min(origRect.x + origRect.w - 12, origRect.x + dx));
           w = origRect.w + (origRect.x - nx);
           x = nx;
         }
         if (resizeDir.includes('n')) {
-          const ny = Math.min(origRect.y + origRect.h - 12, origRect.y + dy);
+          const ny = Math.max(0, Math.min(origRect.y + origRect.h - 12, origRect.y + dy));
           h = origRect.h + (origRect.y - ny);
           y = ny;
         }
@@ -151,52 +161,12 @@
       mode = null;
     }
 
-    function onKeyDown(e) {
-      if (e.key === 'Escape') cleanup();
-    }
-
-    async function cropDataUrl(dataUrl, r, dpr) {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          const sx = Math.round(r.x * dpr);
-          const sy = Math.round(r.y * dpr);
-          const sw = Math.max(1, Math.round(r.w * dpr));
-          const sh = Math.max(1, Math.round(r.h * dpr));
-          const canvas = document.createElement('canvas');
-          canvas.width = sw;
-          canvas.height = sh;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-          resolve(canvas);
-        };
-        img.onerror = reject;
-        img.src = dataUrl;
-      });
-    }
-
-    function showMiniToast(text) {
-      const t = document.createElement('div');
-      t.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:2147483647;background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-family:sans-serif;font-size:13px;font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,0.3);';
-      t.textContent = text;
-      document.documentElement.appendChild(t);
-      setTimeout(() => t.remove(), 2200);
-    }
-
-    toolbar.addEventListener('click', async (e) => {
-      const btn = e.target.closest('button');
-      if (!btn) return;
-      const act = btn.dataset.act;
-      if (act === 'cancel') {
-        cleanup();
-        return;
-      }
-
+    async function executeAreaAction(act) {
+      if (rect.w < 4 || rect.h < 4) return;
       const finalRect = { ...rect };
       const dpr = window.devicePixelRatio || 1;
       cleanup();
 
-      // Wait one frame for overlay removal
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
       if (act === 'edit') {
@@ -226,6 +196,55 @@
           }
         }
       }
+    }
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        cleanup();
+      } else if (e.key === 'Enter' && rect.w >= 4 && rect.h >= 4) {
+        e.preventDefault();
+        executeAreaAction('edit');
+      }
+    }
+
+    async function cropDataUrl(dataUrl, r, dpr) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const scaleX = img.naturalWidth / Math.max(1, window.innerWidth);
+          const scaleY = img.naturalHeight / Math.max(1, window.innerHeight);
+          const sx = Math.max(0, Math.round(r.x * scaleX));
+          const sy = Math.max(0, Math.round(r.y * scaleY));
+          const sw = Math.max(1, Math.min(img.naturalWidth - sx, Math.round(r.w * scaleX)));
+          const sh = Math.max(1, Math.min(img.naturalHeight - sy, Math.round(r.h * scaleY)));
+          const canvas = document.createElement('canvas');
+          canvas.width = sw;
+          canvas.height = sh;
+          canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+          resolve(canvas);
+        };
+        img.onerror = reject;
+        img.src = dataUrl;
+      });
+    }
+
+    function showMiniToast(text) {
+      const t = document.createElement('div');
+      t.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:2147483647;background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-family:Inter,sans-serif;font-size:13px;font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,0.3);';
+      t.textContent = text;
+      document.documentElement.appendChild(t);
+      setTimeout(() => t.remove(), 2200);
+    }
+
+    toolbar.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const act = btn.dataset.act;
+      if (act === 'cancel') {
+        cleanup();
+        return;
+      }
+      executeAreaAction(act);
     });
 
     function cleanup() {
@@ -250,6 +269,8 @@
   let fpState = null;
 
   function initFullPage(hideFixed) {
+    if (fpState) cleanupFullPage();
+
     const origScrollX = window.scrollX;
     const origScrollY = window.scrollY;
     const origScrollBehavior = document.documentElement.style.scrollBehavior;
@@ -271,12 +292,19 @@
 
     const pill = document.createElement('div');
     pill.id = 'yasin-fullpage-pill';
-    pill.innerHTML = `<span id="yasin-fp-text">Capturing Full Page… 0%</span><button type="button" id="yasin-fp-cancel">Cancel</button>`;
+    const textSpan = document.createElement('span');
+    textSpan.id = 'yasin-fp-text';
+    textSpan.textContent = 'Capturing Full Page… 0%';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.id = 'yasin-fp-cancel';
+    cancelBtn.textContent = 'Cancel';
+    pill.append(textSpan, cancelBtn);
     document.documentElement.appendChild(pill);
 
     let cancelled = false;
     const onCancel = () => { cancelled = true; };
-    pill.querySelector('#yasin-fp-cancel').addEventListener('click', onCancel);
+    cancelBtn.addEventListener('click', onCancel);
     const onEsc = (e) => { if (e.key === 'Escape') cancelled = true; };
     window.addEventListener('keydown', onEsc);
 
@@ -341,13 +369,30 @@
     return new Promise((resolve) => {
       const overlay = document.createElement('div');
       overlay.id = 'yasin-countdown-overlay';
-      overlay.innerHTML = `
-        <div class="yasin-countdown-card">
-          <div style="font-size:14px;opacity:0.85;font-weight:500;">${label}</div>
-          <div class="yasin-countdown-num" id="yasin-cd-num">${seconds}</div>
-          <div style="font-size:12px;opacity:0.65;">Press Esc to cancel</div>
-        </div>
-      `;
+
+      const card = document.createElement('div');
+      card.className = 'yasin-countdown-card';
+
+      const lblEl = document.createElement('div');
+      lblEl.style.cssText = 'font-size:14px;opacity:0.88;font-weight:500;';
+      lblEl.textContent = String(label);
+
+      const numEl = document.createElement('div');
+      numEl.className = 'yasin-countdown-num';
+      numEl.id = 'yasin-cd-num';
+      numEl.textContent = String(seconds);
+
+      const hintEl = document.createElement('div');
+      hintEl.style.cssText = 'font-size:12px;opacity:0.7;margin-bottom:10px;';
+      hintEl.textContent = 'Press Esc to cancel';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.style.cssText = 'background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.25);padding:6px 14px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;';
+
+      card.append(lblEl, numEl, hintEl, cancelBtn);
+      overlay.appendChild(card);
       document.documentElement.appendChild(overlay);
 
       let remaining = seconds;
@@ -363,6 +408,7 @@
       function onKey(e) {
         if (e.key === 'Escape') finish(true);
       }
+      cancelBtn.addEventListener('click', () => finish(true));
       window.addEventListener('keydown', onKey);
 
       timer = setInterval(() => {
@@ -370,8 +416,7 @@
         if (remaining <= 0) {
           finish(false);
         } else {
-          const numEl = overlay.querySelector('#yasin-cd-num');
-          if (numEl) numEl.textContent = String(remaining);
+          numEl.textContent = String(remaining);
         }
       }, 1000);
     });
@@ -394,12 +439,15 @@
     const toolbar = document.createElement('div');
     toolbar.id = 'yasin-live-toolbar';
     toolbar.innerHTML = `
+      <span class="yasin-drag-grip" title="Drag toolbar" style="cursor:grab;padding:0 4px;opacity:0.6;user-select:none;">⋮⋮</span>
       <button type="button" data-tool="cursor" class="active" title="Mouse Cursor">Cursor</button>
       <button type="button" data-tool="pen" title="Draw Pen">Pen</button>
-      <button type="button" data-tool="highlighter" title="Highlighter">Highlight</button>
+      <button type="button" data-tool="highlighter" title="Translucent Highlighter">Highlight</button>
       <button type="button" data-tool="arrow" title="Arrow">Arrow</button>
       <button type="button" data-tool="rect" title="Rectangle">Rect</button>
+      <button type="button" data-tool="laser" title="Laser Pointer">Laser</button>
       <input type="color" id="yasin-live-color" value="#ef4444" title="Color" style="width:26px;height:26px;border:none;background:none;cursor:pointer;">
+      <button type="button" data-act="undo" title="Undo Last Stroke">Undo</button>
       <button type="button" data-act="clear" title="Clear Drawings">Clear</button>
       <button type="button" data-act="clicks" class="active" title="Click Highlight Ring">Clicks</button>
       <button type="button" data-act="pause" title="Pause/Resume Recording">Pause</button>
@@ -412,8 +460,52 @@
     let color = '#ef4444';
     let clickHighlight = true;
     let drawing = false;
-    let sx = 0, sy = 0;
+    let sx = 0;
+    let sy = 0;
+    let strokePoints = [];
     let snapshot = null;
+    const undoSnapshots = [];
+
+    // Draggable toolbar logic
+    let draggingBar = false;
+    let barOffX = 0;
+    let barOffY = 0;
+    const grip = toolbar.querySelector('.yasin-drag-grip');
+
+    function onGripDown(e) {
+      e.preventDefault();
+      const rect = toolbar.getBoundingClientRect();
+      draggingBar = true;
+      barOffX = e.clientX - rect.left;
+      barOffY = e.clientY - rect.top;
+      toolbar.style.transform = 'none';
+      toolbar.style.bottom = 'auto';
+      toolbar.style.left = `${rect.left}px`;
+      toolbar.style.top = `${rect.top}px`;
+    }
+
+    function onWindowMove(e) {
+      if (draggingBar) {
+        const nx = Math.max(8, Math.min(window.innerWidth - toolbar.offsetWidth - 8, e.clientX - barOffX));
+        const ny = Math.max(8, Math.min(window.innerHeight - toolbar.offsetHeight - 8, e.clientY - barOffY));
+        toolbar.style.left = `${nx}px`;
+        toolbar.style.top = `${ny}px`;
+      }
+    }
+
+    function onWindowUp() {
+      draggingBar = false;
+      if (drawing) {
+        drawing = false;
+        snapshot = null;
+        strokePoints = [];
+      }
+    }
+
+    function pushUndoSnapshot() {
+      undoSnapshots.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      if (undoSnapshots.length > 20) undoSnapshots.shift();
+    }
 
     function onResize() {
       const prev = document.createElement('canvas');
@@ -423,6 +515,7 @@
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
       ctx.drawImage(prev, 0, 0);
+      undoSnapshots.length = 0;
     }
 
     function onWindowClick(e) {
@@ -435,9 +528,21 @@
       setTimeout(() => ring.remove(), 580);
     }
 
+    function spawnLaserDot(x, y) {
+      const dot = document.createElement('div');
+      dot.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:radial-gradient(circle,#fff 0%,${color} 45%,transparent 75%);box-shadow:0 0 14px ${color};pointer-events:none;z-index:2147483646;transition:opacity 0.45s ease,transform 0.45s ease;`;
+      document.documentElement.appendChild(dot);
+      requestAnimationFrame(() => {
+        dot.style.opacity = '0';
+        dot.style.transform = 'scale(0.5)';
+      });
+      setTimeout(() => dot.remove(), 480);
+    }
+
     function drawArrow(c, x1, y1, x2, y2, col) {
       const headLen = 14;
       const angle = Math.atan2(y2 - y1, x2 - x1);
+      c.save();
       c.strokeStyle = col;
       c.fillStyle = col;
       c.lineWidth = 4;
@@ -452,6 +557,7 @@
       c.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
       c.closePath();
       c.fill();
+      c.restore();
     }
 
     canvas.addEventListener('pointerdown', (e) => {
@@ -459,36 +565,51 @@
       drawing = true;
       sx = e.clientX;
       sy = e.clientY;
-      snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      if (tool === 'pen' || tool === 'highlighter') {
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = tool === 'highlighter' ? `${color}55` : color;
-        ctx.lineWidth = tool === 'highlighter' ? 18 : 4;
+      if (tool === 'laser') {
+        spawnLaserDot(sx, sy);
+        return;
       }
+      pushUndoSnapshot();
+      snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      strokePoints = [{ x: sx, y: sy }];
     });
 
     canvas.addEventListener('pointermove', (e) => {
       if (!drawing) return;
+      if (tool === 'laser') {
+        spawnLaserDot(e.clientX, e.clientY);
+        return;
+      }
+      if (!snapshot) return;
+
       if (tool === 'pen' || tool === 'highlighter') {
-        ctx.lineTo(e.clientX, e.clientY);
-        ctx.stroke();
-      } else if (tool === 'rect' && snapshot) {
+        strokePoints.push({ x: e.clientX, y: e.clientY });
+        // Restore pre-stroke snapshot so translucent highlighter never compounds alpha
         ctx.putImageData(snapshot, 0, 0);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(strokePoints[0].x, strokePoints[0].y);
+        for (let i = 1; i < strokePoints.length; i++) {
+          ctx.lineTo(strokePoints[i].x, strokePoints[i].y);
+        }
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = tool === 'highlighter' ? 18 : 4;
+        if (tool === 'highlighter') ctx.globalAlpha = 0.36;
+        ctx.stroke();
+        ctx.restore();
+      } else if (tool === 'rect') {
+        ctx.putImageData(snapshot, 0, 0);
+        ctx.save();
         ctx.strokeStyle = color;
         ctx.lineWidth = 3;
         ctx.strokeRect(sx, sy, e.clientX - sx, e.clientY - sy);
-      } else if (tool === 'arrow' && snapshot) {
+        ctx.restore();
+      } else if (tool === 'arrow') {
         ctx.putImageData(snapshot, 0, 0);
         drawArrow(ctx, sx, sy, e.clientX, e.clientY, color);
       }
-    });
-
-    window.addEventListener('pointerup', () => {
-      drawing = false;
-      snapshot = null;
     });
 
     toolbar.querySelector('#yasin-live-color').addEventListener('input', (e) => {
@@ -502,7 +623,12 @@
         tool = btn.dataset.tool;
         toolbar.querySelectorAll('button[data-tool]').forEach((b) => b.classList.toggle('active', b === btn));
         canvas.classList.toggle('drawing-active', tool !== 'cursor');
+      } else if (btn.dataset.act === 'undo') {
+        if (undoSnapshots.length > 0) {
+          ctx.putImageData(undoSnapshots.pop(), 0, 0);
+        }
       } else if (btn.dataset.act === 'clear') {
+        pushUndoSnapshot();
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       } else if (btn.dataset.act === 'clicks') {
         clickHighlight = !clickHighlight;
@@ -516,16 +642,21 @@
       }
     });
 
+    grip.addEventListener('pointerdown', onGripDown);
+    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('pointerup', onWindowUp);
     window.addEventListener('resize', onResize);
     window.addEventListener('click', onWindowClick, true);
 
-    liveState = { canvas, toolbar, onResize, onWindowClick };
+    liveState = { canvas, toolbar, onResize, onWindowClick, onWindowMove, onWindowUp };
   }
 
   function hideLiveRecordToolbar() {
     if (!liveState) return;
     window.removeEventListener('resize', liveState.onResize);
     window.removeEventListener('click', liveState.onWindowClick, true);
+    window.removeEventListener('pointermove', liveState.onWindowMove);
+    window.removeEventListener('pointerup', liveState.onWindowUp);
     liveState.canvas.remove();
     liveState.toolbar.remove();
     liveState = null;

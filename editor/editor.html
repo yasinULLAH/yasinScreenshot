@@ -18,61 +18,76 @@
       </div>
 
       <div class="topbar-center">
-        <button id="btn-undo" class="btn btn-icon" title="Undo (Ctrl+Z)" disabled>↶</button>
-        <button id="btn-redo" class="btn btn-icon" title="Redo (Ctrl+Y)" disabled>↷</button>
+        <button id="btn-undo" class="btn btn-icon" title="Undo (Ctrl+Z)" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+        </button>
+        <button id="btn-redo" class="btn btn-icon" title="Redo (Ctrl+Y)" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
+        </button>
         <div class="v-sep"></div>
-        <button id="btn-zoom-out" class="btn btn-icon" title="Zoom Out">−</button>
+        <button id="btn-zoom-out" class="btn btn-icon" title="Zoom Out (−)">−</button>
         <span id="zoom-label" class="zoom-label">100%</span>
-        <button id="btn-zoom-in" class="btn btn-icon" title="Zoom In">+</button>
-        <button id="btn-zoom-fit" class="btn" title="Fit to Screen">Fit</button>
+        <button id="btn-zoom-in" class="btn btn-icon" title="Zoom In (+)">+</button>
+        <button id="btn-zoom-fit" class="btn btn-sm" title="Fit to Screen">Fit</button>
         <div class="v-sep"></div>
-        <button id="btn-resize-open" class="btn" title="Resize Image">Resize</button>
+        <button id="btn-resize-open" class="btn btn-sm" title="Resize Image">Resize</button>
+        <button id="btn-rotate-ccw" class="btn btn-icon" title="Rotate 90° CCW">↺</button>
         <button id="btn-rotate-cw" class="btn btn-icon" title="Rotate 90° CW">↻</button>
         <button id="btn-flip-h" class="btn btn-icon" title="Flip Horizontal">⇄</button>
-        <button id="btn-beautify" class="btn" title="Toggle Gradient Frame &amp; Shadow">Beautify</button>
-        <button id="btn-stamp-banner" class="btn" title="Toggle Timestamp &amp; Page URL Banner">Stamp URL</button>
+        <button id="btn-flip-v" class="btn btn-icon" title="Flip Vertical">⇅</button>
+        <button id="btn-beautify" class="btn btn-sm" title="Beautify Frame &amp; Gradient Backdrop">Beautify</button>
+        <button id="btn-stamp-banner" class="btn btn-sm" title="Toggle Timestamp &amp; Page URL Banner">Stamp URL</button>
       </div>
 
       <div class="topbar-right">
-        <button id="btn-copy" class="btn" title="Copy Image to Clipboard">Copy</button>
+        <button id="btn-copy" class="btn btn-sm" title="Copy Image to Clipboard (Ctrl+Shift+C)">Copy</button>
         <div class="export-group">
-          <button id="btn-dl-png" class="btn btn-primary" title="Download PNG">PNG</button>
-          <button id="btn-dl-jpg" class="btn" title="Download JPG">JPG</button>
-          <button id="btn-dl-webp" class="btn" title="Download WebP">WebP</button>
-          <button id="btn-dl-pdf" class="btn" title="Download PDF">PDF</button>
+          <button id="btn-dl-png" class="btn btn-primary btn-sm" title="Download PNG">PNG</button>
+          <button id="btn-dl-jpg" class="btn btn-sm" title="Download JPG">JPG</button>
+          <button id="btn-dl-webp" class="btn btn-sm" title="Download WebP">WebP</button>
+          <button id="btn-dl-pdf" class="btn btn-sm" title="Download PDF">PDF</button>
         </div>
-        <button id="btn-print" class="btn btn-icon" title="Print Screenshot">🖨</button>
-        <button id="btn-save-lib" class="btn" title="Save to Local Library">Save</button>
-        <button id="btn-open-lib" class="btn btn-ghost" title="Open Local Library">Library</button>
+        <button id="btn-print" class="btn btn-icon" title="Print Screenshot">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        </button>
+        <button id="btn-save-lib" class="btn btn-sm" title="Save to Local Library (Ctrl+S)">Save</button>
+        <button id="btn-open-lib" class="btn btn-ghost btn-sm" title="Open Local Library">Library</button>
       </div>
     </header>
 
-    <!-- Secondary Property Bar (Context-Sensitive) -->
+    <!-- Context-Sensitive Property Bar -->
     <div class="property-bar" id="property-bar">
       <div class="prop-group">
         <label>Color</label>
         <input type="color" id="prop-color" value="#ef4444" title="Stroke / Primary Color">
         <div class="swatch-row" id="color-swatches">
-          <button class="swatch" data-color="#ef4444" style="background:#ef4444"></button>
-          <button class="swatch" data-color="#f97316" style="background:#f97316"></button>
-          <button class="swatch" data-color="#eab308" style="background:#eab308"></button>
-          <button class="swatch" data-color="#22c55e" style="background:#22c55e"></button>
-          <button class="swatch" data-color="#2563eb" style="background:#2563eb"></button>
-          <button class="swatch" data-color="#7c3aed" style="background:#7c3aed"></button>
-          <button class="swatch" data-color="#0f172a" style="background:#0f172a"></button>
-          <button class="swatch" data-color="#ffffff" style="background:#ffffff"></button>
+          <button class="swatch" data-color="#ef4444" style="background:#ef4444" title="Red"></button>
+          <button class="swatch" data-color="#f97316" style="background:#f97316" title="Orange"></button>
+          <button class="swatch" data-color="#eab308" style="background:#eab308" title="Yellow"></button>
+          <button class="swatch" data-color="#22c55e" style="background:#22c55e" title="Green"></button>
+          <button class="swatch" data-color="#2563eb" style="background:#2563eb" title="Blue"></button>
+          <button class="swatch" data-color="#7c3aed" style="background:#7c3aed" title="Purple"></button>
+          <button class="swatch" data-color="#0f172a" style="background:#0f172a" title="Slate"></button>
+          <button class="swatch" data-color="#ffffff" style="background:#ffffff" title="White"></button>
         </div>
       </div>
 
       <div class="v-sep"></div>
 
       <div class="prop-group">
-        <label for="prop-stroke">Stroke</label>
+        <label for="prop-stroke">Size</label>
         <input type="range" id="prop-stroke" min="1" max="24" value="4">
-        <span id="prop-stroke-val">4px</span>
+        <span id="prop-stroke-val" class="mono-val">4px</span>
       </div>
 
       <div class="prop-group">
+        <label for="prop-opacity">Opacity</label>
+        <input type="range" id="prop-opacity" min="20" max="100" value="100" style="width:62px;">
+        <span id="prop-opacity-val" class="mono-val">100%</span>
+      </div>
+
+      <div class="prop-group">
+        <label class="inline-chk"><input type="checkbox" id="prop-dashed"> Dashed</label>
         <label class="inline-chk"><input type="checkbox" id="prop-fill-toggle"> Fill</label>
         <input type="color" id="prop-fill-color" value="#fef08a" title="Fill / Background Color">
       </div>
@@ -100,7 +115,7 @@
       </div>
 
       <div class="prop-group hidden" id="prop-blur-group">
-        <label for="prop-blur-mode">Redact Mode</label>
+        <label for="prop-blur-mode">Redact</label>
         <select id="prop-blur-mode" class="prop-select">
           <option value="pixelate">Pixelate (Mosaic)</option>
           <option value="blur">Gaussian Blur</option>
@@ -108,6 +123,15 @@
         </select>
         <label for="prop-blur-strength">Strength</label>
         <input type="range" id="prop-blur-strength" min="6" max="32" value="14">
+      </div>
+
+      <div class="prop-group hidden" id="prop-loupe-group">
+        <label for="prop-loupe-zoom">Zoom</label>
+        <select id="prop-loupe-zoom" class="prop-select">
+          <option value="2" selected>2× Lens</option>
+          <option value="3">3× Lens</option>
+          <option value="4">4× Lens</option>
+        </select>
       </div>
 
       <div class="prop-group hidden" id="prop-sticker-group">
@@ -123,18 +147,41 @@
           <option value="4:3">4:3</option>
           <option value="1:1">1:1</option>
         </select>
-        <button id="btn-crop-apply" class="btn btn-primary">Apply Crop</button>
-        <button id="btn-crop-cancel" class="btn">Cancel</button>
+        <button id="btn-crop-apply" class="btn btn-primary btn-sm">Apply Crop</button>
+        <button id="btn-crop-cancel" class="btn btn-sm">Cancel</button>
       </div>
 
       <div class="prop-group hidden" id="prop-step-group">
         <span id="step-next-label">Next Step: #1</span>
-        <button id="btn-step-reset" class="btn">Reset to 1</button>
+        <button id="btn-step-reset" class="btn btn-sm">Reset to 1</button>
       </div>
 
       <div class="prop-spacer"></div>
-      <button id="btn-delete-selected" class="btn btn-danger hidden" title="Delete Selected (Del)">Delete Item</button>
-      <button id="btn-clear-all" class="btn btn-ghost" title="Clear All Annotations">Clear All</button>
+
+      <!-- Selection Actions -->
+      <div class="prop-group hidden" id="prop-selection-actions">
+        <button id="btn-layer-up" class="btn btn-sm" title="Bring Forward">↑ Front</button>
+        <button id="btn-layer-down" class="btn btn-sm" title="Send Backward">↓ Back</button>
+        <button id="btn-duplicate-selected" class="btn btn-sm" title="Duplicate (Ctrl+D)">Duplicate</button>
+        <button id="btn-delete-selected" class="btn btn-danger btn-sm" title="Delete Selected (Del)">Delete</button>
+      </div>
+      <button id="btn-clear-all" class="btn btn-ghost btn-sm" title="Clear All Annotations">Clear All</button>
+    </div>
+
+    <!-- Beautify Studio Sub-Bar (shown when Beautify is active) -->
+    <div class="beautify-bar hidden" id="beautify-bar">
+      <span class="beautify-label">Beautify Backdrop:</span>
+      <div class="beautify-presets" id="beautify-presets"></div>
+      <div class="v-sep"></div>
+      <label class="inline-chk">Padding
+        <input type="range" id="beautify-pad" min="20" max="96" step="4" value="48" style="width:76px;">
+      </label>
+      <label class="inline-chk">Radius
+        <input type="range" id="beautify-radius" min="0" max="28" step="2" value="14" style="width:64px;">
+      </label>
+      <label class="inline-chk">
+        <input type="checkbox" id="beautify-frame" checked> Window Chrome
+      </label>
     </div>
 
     <!-- Workspace Body: Left Tool Dock + Canvas Viewport -->
@@ -151,9 +198,9 @@
           <span>✎</span><small>Pen</small>
         </button>
         <button class="tool-btn" data-tool="highlighter" title="Highlighter (H)">
-          <span>🖍</span><small>Mark</small>
+          <span>▬</span><small>Mark</small>
         </button>
-        <button class="tool-btn" data-tool="arrow" title="Arrow (A)">
+        <button class="tool-btn" data-tool="arrow" title="Arrow (A) • Hold Shift to snap">
           <span>↗</span><small>Arrow</small>
         </button>
         <button class="tool-btn" data-tool="darrow" title="Double Arrow">
@@ -162,7 +209,7 @@
         <button class="tool-btn" data-tool="line" title="Straight Line (L)">
           <span>╱</span><small>Line</small>
         </button>
-        <button class="tool-btn" data-tool="rect" title="Rectangle (R)">
+        <button class="tool-btn" data-tool="rect" title="Rectangle (R) • Hold Shift for square">
           <span>□</span><small>Rect</small>
         </button>
         <button class="tool-btn" data-tool="roundrect" title="Rounded Rectangle">
@@ -176,7 +223,7 @@
           <span>T</span><small>Text</small>
         </button>
         <button class="tool-btn" data-tool="callout" title="Speech Callout Bubble">
-          <span>💬</span><small>Callout</small>
+          <span>◫</span><small>Callout</small>
         </button>
         <button class="tool-btn" data-tool="step" title="Numbered Step Counter (N)">
           <span>①</span><small>Steps</small>
@@ -188,11 +235,17 @@
         <button class="tool-btn" data-tool="spotlight" title="Highlight / Spotlight Area">
           <span>☀</span><small>Spot</small>
         </button>
+        <button class="tool-btn" data-tool="loupe" title="Magnifier Loupe Lens (Z)">
+          <span>⊕</span><small>Loupe</small>
+        </button>
+        <button class="tool-btn" data-tool="eyedropper" title="Pick Color from Pixel (I)">
+          <span>◉</span><small>Picker</small>
+        </button>
         <button class="tool-btn" data-tool="sticker" title="Stickers &amp; Icons">
           <span>★</span><small>Sticker</small>
         </button>
         <button class="tool-btn" data-tool="image" title="Insert Local Image Stamp">
-          <span>🖼</span><small>Image</small>
+          <span>⊞</span><small>Image</small>
         </button>
       </aside>
 
@@ -211,7 +264,7 @@
 
         <div class="canvas-wrapper" id="canvas-wrapper">
           <canvas id="main-canvas"></canvas>
-          <textarea id="inline-text-editor" class="inline-text-editor hidden" placeholder="Type text…"></textarea>
+          <textarea id="inline-text-editor" class="inline-text-editor hidden" placeholder="Type text… (Ctrl+Enter to apply)"></textarea>
         </div>
       </main>
     </div>
@@ -226,21 +279,21 @@
     <div class="modal-card">
       <h3>Resize Image</h3>
       <div class="modal-row">
-        <label>Width (px)</label>
+        <label for="resize-w">Width (px)</label>
         <input type="number" id="resize-w" min="16" max="12000">
       </div>
       <div class="modal-row">
-        <label>Height (px)</label>
+        <label for="resize-h">Height (px)</label>
         <input type="number" id="resize-h" min="16" max="12000">
       </div>
       <label class="inline-chk" style="margin:8px 0;">
         <input type="checkbox" id="resize-lock" checked> Lock aspect ratio
       </label>
       <div class="preset-row">
-        <button type="button" class="btn resize-preset" data-scale="0.25">25%</button>
-        <button type="button" class="btn resize-preset" data-scale="0.5">50%</button>
-        <button type="button" class="btn resize-preset" data-scale="0.75">75%</button>
-        <button type="button" class="btn resize-preset" data-scale="1.5">150%</button>
+        <button type="button" class="btn btn-sm resize-preset" data-scale="0.25">25%</button>
+        <button type="button" class="btn btn-sm resize-preset" data-scale="0.5">50%</button>
+        <button type="button" class="btn btn-sm resize-preset" data-scale="0.75">75%</button>
+        <button type="button" class="btn btn-sm resize-preset" data-scale="1.5">150%</button>
       </div>
       <div class="modal-footer">
         <button id="btn-resize-cancel" class="btn">Cancel</button>

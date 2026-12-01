@@ -14,12 +14,13 @@
         <img src="../icons/icon32.png" alt="Yasin Screenshot" class="logo-sm">
         <div>
           <h1>My Local Library</h1>
-          <span class="badge-free">Stored 100% On Your Device (IndexedDB) • Zero Cloud Uploads</span>
+          <span class="badge-free">v2.0 • Stored 100% On Your Device (IndexedDB) • Zero Cloud Uploads</span>
         </div>
       </div>
 
       <div class="header-actions">
         <button id="btn-new-record" class="btn btn-primary">New Recording</button>
+        <button id="btn-open-editor" class="btn">New Blank Editor</button>
         <button id="btn-import-file" class="btn">Import Image / Video</button>
         <button id="btn-open-options" class="btn btn-ghost">Settings</button>
       </div>
@@ -30,11 +31,11 @@
         <button class="filter-tab active" data-filter="all">All (<span id="cnt-all">0</span>)</button>
         <button class="filter-tab" data-filter="image">Screenshots (<span id="cnt-img">0</span>)</button>
         <button class="filter-tab" data-filter="video">Videos (<span id="cnt-vid">0</span>)</button>
-        <button class="filter-tab" data-filter="starred">★ Starred</button>
+        <button class="filter-tab" data-filter="starred">★ Starred (<span id="cnt-star">0</span>)</button>
       </div>
 
       <div class="search-sort">
-        <input type="search" id="search-input" class="search-box" placeholder="Search titles or URLs…">
+        <input type="search" id="search-input" class="search-box" placeholder="Search titles, URLs, or tags…">
         <select id="sort-select" class="sort-select">
           <option value="newest">Newest First</option>
           <option value="oldest">Oldest First</option>
@@ -44,21 +45,55 @@
       </div>
     </section>
 
+    <!-- Dynamic Tag Filter Strip -->
+    <div id="tag-strip" class="tag-strip hidden"></div>
+
+    <!-- Batch Selection Action Bar -->
+    <div id="batch-bar" class="batch-bar hidden">
+      <span id="batch-count" class="batch-count">0 selected</span>
+      <div class="batch-actions">
+        <button id="btn-batch-all" class="btn btn-sm">Select All</button>
+        <button id="btn-batch-dl" class="btn btn-sm btn-primary">Download Selected</button>
+        <button id="btn-batch-del" class="btn btn-sm btn-danger">Delete Selected</button>
+        <button id="btn-batch-clear" class="btn btn-sm btn-ghost">Cancel</button>
+      </div>
+    </div>
+
     <div class="storage-strip">
       <span id="storage-summary">0 items • 0 B used locally</span>
-      <button id="btn-clear-all" class="btn btn-ghost" style="color:var(--danger);font-size:12px;">Clear All Local Captures</button>
+      <button id="btn-clear-all" class="btn btn-ghost btn-sm" style="color:var(--danger);">Clear All Local Captures</button>
     </div>
 
     <main id="cards-grid" class="cards-grid"></main>
 
     <div id="empty-state" class="empty-state hidden">
-      <div class="empty-icon">📂</div>
-      <h2>No local captures yet</h2>
+      <div class="empty-icon">
+        <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      </div>
+      <h2>No local captures found</h2>
       <p>Take a screenshot, record your screen, or import a local image/video to get started.</p>
     </div>
   </div>
 
-  <input type="file" id="import-input" accept="image/*,video/*" class="hidden">
+  <!-- Quick Lightbox Preview Modal -->
+  <div id="lightbox-modal" class="lightbox-backdrop hidden">
+    <div class="lightbox-card">
+      <header class="lightbox-header">
+        <div>
+          <h3 id="lb-title">Preview</h3>
+          <span id="lb-meta" class="lb-meta"></span>
+        </div>
+        <div class="lb-actions">
+          <button id="lb-edit" class="btn btn-primary btn-sm">Open in Editor</button>
+          <button id="lb-download" class="btn btn-sm">Download</button>
+          <button id="lb-close" class="btn btn-ghost btn-icon" title="Close (Esc)">✕</button>
+        </div>
+      </header>
+      <div id="lb-body" class="lightbox-body"></div>
+    </div>
+  </div>
+
+  <input type="file" id="import-input" accept="image/*,video/*" multiple class="hidden">
   <div id="toast" class="toast"></div>
   <script type="module" src="library.js"></script>
 </body>

@@ -1,19 +1,72 @@
 /**
- * Yasin Screenshot — Popup Controller
+ * Yasin Screenshot v2.0 — Popup Controller
+ * Fixes popup-blocking-capture bug by firing capture commands non-blockingly and closing cleanly.
  */
-import { getSettings, saveSettings, applyTheme } from '../lib/settings.js';
-import { getStorageStats } from '../lib/storage.js';
+import { getSettings, saveSettings, applyTheme, formatDuration } from '../lib/settings.js';
+import { getStorageStats, listCaptures } from '../lib/storage.js';
 
 const $ = (id) => document.getElementById(id);
 
 let currentSettings = null;
 let selectedRecordMode = 'desktop';
+let elapsedTimer = null;
+
+function dispatchAndClose(message) {
+  try {
+    chrome.runtime.sendMessage(message).catch(() => {});
+  } catch {
+    // Ignore
+  }
+  setTimeout(() => window.close(), 40);
+}
+
+async function loadRecentCaptures() {
+  try {
+    const recent = await listCaptures({ sort: 'newest', limit: 3 });
+    const wrap = $('recent-strip-wrap');
+    const strip = $('recent-strip');
+    if (!recent || recent.length === 0) {
+      wrap.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    strip.innerHTML = '';
+    for (const item of recent) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'recent-chip';
+      btn.title = item.title || 'Open capture';
+
+      const img = document.createElement('img');
+      img.className = 'recent-thumb';
+      img.src = item.thumbnailDataUrl || '../icons/icon48.png';
+      img.alt = '';
+
+      const meta = document.createElement('div');
+      meta.className = 'recent-meta';
+      const title = document.createElement('span');
+      title.className = 'recent-title';
+      title.textContent = item.title || 'Untitled';
+      const kind = document.createElement('span');
+      kind.className = 'recent-kind';
+      kind.textContent = item.type === 'video' ? `Video • ${formatDuration(item.duration)}` : 'Screenshot';
+      meta.append(title, kind);
+
+      btn.append(img, meta);
+      btn.addEventListener('click', () => {
+        dispatchAndClose({ action: 'OPEN_CAPTURE_ITEM', id: item.id, type: item.type });
+      });
+      strip.appendChild(btn);
+    }
+  } catch {
+    // Ignore storage read issues
+  }
+}
 
 async function init() {
   currentSettings = await getSettings();
   applyTheme(currentSettings.theme);
 
-  // Set default tab based on user preference
   switchTab(currentSettings.defaultTab || 'capture');
 
   // Populate Capture controls
@@ -40,18 +93,27 @@ async function init() {
       $('active-rec-banner').classList.remove('hidden');
       $('btn-rec-pause').textContent = res.state.paused ? 'Resume' : 'Pause';
       $('rec-status-text').textContent = res.state.paused ? 'Recording paused' : 'Recording in progress…';
+      if (res.state.startedAt) {
+        const updateElapsed = () => {
+          const secs = Math.max(0, Math.floor((Date.now() - res.state.startedAt) / 1000));
+          $('rec-elapsed-badge').textContent = formatDuration(secs);
+        };
+        updateElapsed();
+        elapsedTimer = setInterval(updateElapsed, 1000);
+      }
     }
   } catch {
     // Ignore
   }
 
-  // Load local library item count
+  // Load local library item count & recent strip
   try {
     const stats = await getStorageStats();
     $('lib-count').textContent = String(stats.totalCount || 0);
   } catch {
     $('lib-count').textContent = '0';
   }
+  await loadRecentCaptures();
 
   bindEvents();
 }
@@ -71,27 +133,14 @@ function updateModeCards() {
 }
 
 function bindEvents() {
-  // Tab switching
   $('tab-capture').addEventListener('click', () => switchTab('capture'));
   $('tab-record').addEventListener('click', () => switchTab('record'));
 
-  // Header & Footer navigation
-  $('btn-library').addEventListener('click', () => {
-    chrome.runtime.sendMessage({ action: 'OPEN_LIBRARY' });
-    window.close();
-  });
-  $('footer-library').addEventListener('click', () => {
-    chrome.runtime.sendMessage({ action: 'OPEN_LIBRARY' });
-    window.close();
-  });
-  $('btn-options').addEventListener('click', () => {
-    chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS' });
-    window.close();
-  });
-  $('footer-shortcuts').addEventListener('click', () => {
-    chrome.runtime.sendMessage({ action: 'OPEN_SHORTCUTS' });
-    window.close();
-  });
+  $('btn-library').addEventListener('click', () => dispatchAndClose({ action: 'OPEN_LIBRARY' }));
+  $('footer-library').addEventListener('click', () => dispatchAndClose({ action: 'OPEN_LIBRARY' }));
+  $('btn-options').addEventListener('click', () => dispatchAndClose({ action: 'OPEN_OPTIONS' }));
+  $('footer-shortcuts').addEventListener('click', () => dispatchAndClose({ action: 'OPEN_SHORTCUTS' }));
+
   $('btn-theme').addEventListener('click', async () => {
     const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     applyTheme(next);
@@ -106,57 +155,47 @@ function bindEvents() {
     $('rec-status-text').textContent = paused ? 'Recording paused' : 'Recording in progress…';
   });
   $('btn-rec-stop').addEventListener('click', async () => {
+    if (elapsedTimer) clearInterval(elapsedTimer);
     await chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'STOP' });
     $('active-rec-banner').classList.add('hidden');
   });
 
-  // Capture actions
-  $('act-visible').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ action: 'CAPTURE_VISIBLE' });
-    window.close();
+  // Capture actions — non-blocking dispatch so popup closes before screenshot compositor runs
+  $('act-visible').addEventListener('click', () => {
+    dispatchAndClose({ action: 'CAPTURE_VISIBLE', fromPopup: true });
+  });
+  $('act-fullpage').addEventListener('click', () => {
+    dispatchAndClose({ action: 'CAPTURE_FULLPAGE' });
+  });
+  $('act-area').addEventListener('click', () => {
+    dispatchAndClose({ action: 'CAPTURE_AREA_START' });
   });
 
-  $('act-fullpage').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ action: 'CAPTURE_FULLPAGE' });
-    window.close();
-  });
-
-  $('act-area').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ action: 'CAPTURE_AREA_START' });
-    window.close();
-  });
-
-  // Prevent select click from firing button click
   $('sel-delay-sec').addEventListener('click', (e) => e.stopPropagation());
   $('sel-delay-sec').addEventListener('change', async (e) => {
     currentSettings = await saveSettings({ delaySeconds: Number(e.target.value) });
   });
 
-  $('act-delay').addEventListener('click', async () => {
+  $('act-delay').addEventListener('click', () => {
     const secs = Number($('sel-delay-sec').value) || 3;
-    await chrome.runtime.sendMessage({ action: 'CAPTURE_DELAY', delaySeconds: secs });
-    window.close();
+    dispatchAndClose({ action: 'CAPTURE_DELAY', delaySeconds: secs });
   });
 
-  $('act-desktop-shot').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ action: 'CAPTURE_DESKTOP_SCREENSHOT', delaySeconds: 0 });
-    window.close();
+  $('act-desktop-shot').addEventListener('click', () => {
+    dispatchAndClose({ action: 'CAPTURE_DESKTOP_SCREENSHOT', delaySeconds: 0 });
   });
 
-  $('act-desktop-delay').addEventListener('click', async () => {
+  $('act-desktop-delay').addEventListener('click', () => {
     const secs = Number($('sel-delay-sec').value) || 3;
-    await chrome.runtime.sendMessage({ action: 'CAPTURE_DESKTOP_SCREENSHOT', delaySeconds: secs });
-    window.close();
+    dispatchAndClose({ action: 'CAPTURE_DESKTOP_SCREENSHOT', delaySeconds: secs });
   });
 
-  $('act-local-img').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ action: 'OPEN_EDITOR_LOCAL_IMAGE' });
-    window.close();
+  $('act-local-img').addEventListener('click', () => {
+    dispatchAndClose({ action: 'OPEN_EDITOR_LOCAL_IMAGE' });
   });
 
-  $('act-clipboard-img').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ action: 'OPEN_EDITOR_CLIPBOARD' });
-    window.close();
+  $('act-clipboard-img').addEventListener('click', () => {
+    dispatchAndClose({ action: 'OPEN_EDITOR_CLIPBOARD' });
   });
 
   // Quick capture toggles
@@ -176,7 +215,6 @@ function bindEvents() {
     currentSettings = await saveSettings({ recordMode: selectedRecordMode });
   });
 
-  // Save record setting changes live
   const bindRecChange = (id, key, parse = (v) => v) => {
     $(id).addEventListener('change', async (e) => {
       const val = e.target.type === 'checkbox' ? e.target.checked : parse(e.target.value);
@@ -193,8 +231,8 @@ function bindEvents() {
   bindRecChange('rec-live-toolbar', 'showLiveToolbar');
 
   // Start Recording
-  $('btn-start-recording').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({
+  $('btn-start-recording').addEventListener('click', () => {
+    dispatchAndClose({
       action: 'START_RECORDING',
       config: {
         mode: selectedRecordMode,
@@ -209,7 +247,6 @@ function bindEvents() {
         autostart: true
       }
     });
-    window.close();
   });
 }
 

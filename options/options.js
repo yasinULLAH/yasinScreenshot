@@ -1,7 +1,15 @@
 /**
- * Yasin Screenshot — Options & Settings Controller
+ * Yasin Screenshot v2.0 — Options & Settings Controller
  */
-import { getSettings, saveSettings, resetSettings, applyTheme, buildFilename, formatBytes } from '../lib/settings.js';
+import {
+  getSettings,
+  saveSettings,
+  resetSettings,
+  applyTheme,
+  buildFilename,
+  formatBytes,
+  showConfirmDialog
+} from '../lib/settings.js';
 import { getStorageStats, clearAllCaptures } from '../lib/storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +33,8 @@ function updateFilenamePreview(s) {
 function populateForm(s) {
   $('opt-default-tab').value = s.defaultTab;
   $('opt-theme').value = s.theme;
+  $('opt-beautify-preset').value = s.beautifyPreset || 'ocean';
+  $('opt-beautify-frame').checked = s.beautifyWindowFrame !== false;
   $('opt-context-menus').checked = Boolean(s.showContextMenus);
   $('opt-auto-save').checked = Boolean(s.autoSaveToLibrary);
 
@@ -48,7 +58,9 @@ function populateForm(s) {
   $('opt-rec-fps').value = String(s.recordFps);
   $('opt-rec-format').value = s.recordFormat;
   $('opt-cam-shape').value = s.webcamShape;
+  $('opt-cam-size').value = s.webcamSize || 'medium';
   $('opt-cam-pos').value = s.webcamPosition;
+  $('opt-cam-mirror').checked = s.webcamMirror !== false;
   $('opt-live-toolbar').checked = s.showLiveToolbar !== false;
 
   updateFilenamePreview(s);
@@ -56,7 +68,18 @@ function populateForm(s) {
 
 async function refreshStorageInfo() {
   const stats = await getStorageStats();
-  $('storage-info').textContent = `${stats.imageCount} screenshots • ${stats.videoCount} videos • ${formatBytes(stats.totalBytes)} stored locally on device`;
+  let quotaNote = '';
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const est = await navigator.storage.estimate();
+      if (est && est.quota) {
+        quotaNote = ` (Browser quota: ${formatBytes(est.quota)})`;
+      }
+    }
+  } catch {
+    // Ignore estimate failure
+  }
+  $('storage-info').textContent = `${stats.imageCount} screenshots • ${stats.videoCount} videos • ${formatBytes(stats.totalBytes)} used locally${quotaNote}`;
 }
 
 async function init() {
@@ -78,6 +101,8 @@ async function init() {
 
   bind('opt-default-tab', 'defaultTab');
   bind('opt-theme', 'theme', (v) => v, (val) => applyTheme(val));
+  bind('opt-beautify-preset', 'beautifyPreset');
+  bind('opt-beautify-frame', 'beautifyWindowFrame');
   bind('opt-context-menus', 'showContextMenus');
   bind('opt-auto-save', 'autoSaveToLibrary');
 
@@ -99,7 +124,9 @@ async function init() {
   bind('opt-rec-fps', 'recordFps', Number);
   bind('opt-rec-format', 'recordFormat');
   bind('opt-cam-shape', 'webcamShape');
+  bind('opt-cam-size', 'webcamSize');
   bind('opt-cam-pos', 'webcamPosition');
+  bind('opt-cam-mirror', 'webcamMirror');
   bind('opt-live-toolbar', 'showLiveToolbar');
 
   $('btn-open-library').addEventListener('click', () => {
@@ -111,7 +138,13 @@ async function init() {
   });
 
   $('btn-reset-defaults').addEventListener('click', async () => {
-    if (!confirm('Reset all Yasin Screenshot settings to defaults?')) return;
+    const ok = await showConfirmDialog({
+      title: 'Reset All Settings',
+      message: 'Restore all Yasin Screenshot preferences to their default values?',
+      confirmText: 'Reset Defaults',
+      danger: true
+    });
+    if (!ok) return;
     settings = await resetSettings();
     applyTheme(settings.theme);
     populateForm(settings);
@@ -146,7 +179,13 @@ async function init() {
   });
 
   $('btn-clear-library').addEventListener('click', async () => {
-    if (!confirm('Delete ALL local screenshots and recordings from your device?')) return;
+    const ok = await showConfirmDialog({
+      title: 'Clear Local Library',
+      message: 'Delete ALL local screenshots and recordings from your device? This cannot be undone.',
+      confirmText: 'Delete All',
+      danger: true
+    });
+    if (!ok) return;
     await clearAllCaptures();
     await refreshStorageInfo();
     showToast('Local library cleared');

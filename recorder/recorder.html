@@ -14,10 +14,11 @@
         <img src="../icons/icon32.png" alt="Yasin Screenshot" class="logo-sm">
         <div>
           <h1 id="page-heading">Yasin Screen Recorder Studio</h1>
-          <span class="badge-free">100% Free &amp; Local • Unlimited Recording • No Watermarks</span>
+          <span class="badge-free">v2.0 • 100% Free &amp; Local • Unlimited Recording • No Watermarks</span>
         </div>
       </div>
       <div class="header-right">
+        <button id="btn-test-devices" class="btn">Test Mic &amp; Cam</button>
         <button id="btn-open-library" class="btn">My Local Library</button>
         <button id="btn-open-options" class="btn btn-ghost">Settings</button>
       </div>
@@ -33,6 +34,36 @@
             <button class="pill" data-mode="tab">Browser Tab</button>
             <button class="pill" data-mode="area">Custom Area</button>
             <button class="pill" data-mode="camera">Camera Only</button>
+          </div>
+        </div>
+
+        <!-- Custom Area Crop Controls (shown when mode === 'area') -->
+        <div class="card hidden" id="area-crop-card">
+          <h3>Custom Area Region</h3>
+          <div class="area-presets" id="area-presets">
+            <button type="button" class="btn btn-sm" data-preset="full">Full</button>
+            <button type="button" class="btn btn-sm" data-preset="center75">75% Center</button>
+            <button type="button" class="btn btn-sm" data-preset="square">1:1 Square</button>
+            <button type="button" class="btn btn-sm" data-preset="left">Left Half</button>
+            <button type="button" class="btn btn-sm" data-preset="right">Right Half</button>
+          </div>
+          <div class="area-sliders">
+            <div class="field-row">
+              <label>Left (<span id="val-crop-x">12</span>%)</label>
+              <input type="range" id="crop-x" min="0" max="80" value="12">
+            </div>
+            <div class="field-row">
+              <label>Top (<span id="val-crop-y">12</span>%)</label>
+              <input type="range" id="crop-y" min="0" max="80" value="12">
+            </div>
+            <div class="field-row">
+              <label>Width (<span id="val-crop-w">76</span>%)</label>
+              <input type="range" id="crop-w" min="20" max="100" value="76">
+            </div>
+            <div class="field-row">
+              <label>Height (<span id="val-crop-h">76</span>%)</label>
+              <input type="range" id="crop-h" min="20" max="100" value="76">
+            </div>
           </div>
         </div>
 
@@ -106,6 +137,18 @@
               <option value="rounded">Rounded Rect</option>
             </select>
           </div>
+          <div class="field-row">
+            <label for="cfg-cam-size">Webcam Size</label>
+            <select id="cfg-cam-size">
+              <option value="small">Small</option>
+              <option value="medium" selected>Medium</option>
+              <option value="large">Large</option>
+            </select>
+          </div>
+          <label class="chk-row">
+            <span>Mirror Webcam</span>
+            <input type="checkbox" id="cfg-cam-mirror" checked>
+          </label>
           <label class="chk-row">
             <span>Show Live Drawing Toolbar (Tab)</span>
             <input type="checkbox" id="cfg-live-toolbar" checked>
@@ -118,15 +161,20 @@
         <div class="preview-box" id="preview-box">
           <canvas id="preview-canvas" width="1280" height="720"></canvas>
           <div id="stage-placeholder" class="stage-placeholder">
-            <div class="placeholder-icon">🎥</div>
+            <div class="placeholder-icon">
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+            </div>
             <h2 id="placeholder-title">Ready to Record Locally</h2>
             <p id="placeholder-desc">Choose your recording mode and click Start below. Your video stays 100% on your device.</p>
           </div>
-          <div id="countdown-banner" class="countdown-banner hidden">3</div>
+          <div id="countdown-banner" class="countdown-banner hidden">
+            <span id="countdown-num">3</span>
+            <button type="button" id="btn-cancel-countdown" class="btn btn-sm" style="margin-top:8px;">Cancel (Esc)</button>
+          </div>
           <div id="live-pill" class="live-pill hidden">
             <span class="rec-dot"></span>
             <span id="rec-timer">00:00</span>
-            <span id="rec-size-badge" class="size-badge">0.0 MB</span>
+            <span id="rec-size-badge" class="size-badge">0 B</span>
           </div>
         </div>
 

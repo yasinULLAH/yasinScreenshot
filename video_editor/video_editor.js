@@ -1,10 +1,15 @@
 /**
- * Yasin Screenshot — Local Video Editor & Trimmer Controller
- * 100% client-side playback, timeline trimming, text/timestamp overlay baking,
- * frame snapshot extraction into Screenshot Editor, and local WebM/MP4 download.
+ * Yasin Screenshot v2.0 — Local Video Editor, Trimmer & Animated GIF Exporter
+ * Fixes:
+ * - Resolves Chrome MediaRecorder WebM Infinity duration cleanly.
+ * - Eliminates trim-preview timeupdate listener leak.
+ * - Applies playback speed & mute toggle during local export.
+ * - Adds pure client-side Animated GIF export via lib/gif_export.js.
+ * - Replaces native confirm() with custom modal dialog.
  */
-import { getSettings, applyTheme, formatDuration, formatBytes, buildFilename } from '../lib/settings.js';
+import { getSettings, applyTheme, formatDuration, formatBytes, buildFilename, showConfirmDialog } from '../lib/settings.js';
 import { getCapture, updateCaptureMeta, saveCapture, deleteCapture, putStaging } from '../lib/storage.js';
+import { encodeGifBlob } from '../lib/gif_export.js';
 
 const $ = (id) => document.getElementById(id);
 const videoEl = $('video-player');
@@ -13,13 +18,14 @@ let settings = null;
 let record = null;
 let videoUrl = null;
 let totalDuration = 0;
+let activeTrimStopHandler = null;
 
 function showToast(msg) {
   const el = $('toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.remove('show'), 2500);
+  showToast._t = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
 function triggerDownload(blob, filename) {
@@ -33,12 +39,26 @@ function triggerDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 
+function updateVisualTimeline() {
+  const dur = Math.max(0.1, totalDuration);
+  const s = Number($('trim-start').value);
+  const e = Number($('trim-end').value);
+  const leftPct = Math.max(0, Math.min(100, (s / dur) * 100));
+  const widthPct = Math.max(0, Math.min(100 - leftPct, ((e - s) / dur) * 100));
+  $('timeline-selection').style.left = `${leftPct}%`;
+  $('timeline-selection').style.width = `${widthPct}%`;
+
+  const playPct = Math.max(0, Math.min(100, ((videoEl.currentTime || 0) / dur) * 100));
+  $('timeline-playhead').style.left = `${playPct}%`;
+}
+
 function updateTrimLabels() {
   const s = Number($('trim-start').value);
   const e = Number($('trim-end').value);
   $('trim-start-label').textContent = formatDuration(s);
   $('trim-end-label').textContent = formatDuration(e);
   $('trim-duration-label').textContent = formatDuration(Math.max(0, e - s));
+  updateVisualTimeline();
 }
 
 function updateOverlayPreview() {
@@ -63,6 +83,104 @@ function pickMime(format) {
   return 'video/webm';
 }
 
+function drawVideoOverlays(ctx, w, h, elapsedSec, overlayText, overlayPos, addTs) {
+  if (overlayText) {
+    ctx.save();
+    ctx.font = `bold ${Math.max(16, Math.round(h * 0.035))}px Inter, sans-serif`;
+    const tw = ctx.measureText(overlayText).width;
+    const padX = 16;
+    const boxH = Math.max(32, Math.round(h * 0.065));
+    const bx = (w - tw - padX * 2) / 2;
+    const by = overlayPos === 'top' ? 20 : h - boxH - 20;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(bx, by, tw + padX * 2, boxH);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(overlayText, w / 2, by + boxH / 2);
+    ctx.restore();
+  }
+
+  if (addTs) {
+    ctx.save();
+    const label = formatDuration(Math.max(0, elapsedSec));
+    ctx.font = 'bold 14px monospace';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(14, 14, 78, 26);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 53, 27);
+    ctx.restore();
+  }
+}
+
+async function exportAnimatedGif(startSec, endSec, overlayText, overlayPos, addTs) {
+  const fps = Math.max(4, Math.min(15, Number($('gif-fps').value) || 10));
+  const maxW = Math.max(240, Math.min(960, Number($('gif-width').value) || 640));
+  const speed = Number($('sel-speed').value) || 1;
+  const clipDur = Math.max(0.3, (endSec - startSec) / speed);
+  const frameCount = Math.min(180, Math.max(2, Math.round(clipDur * fps)));
+
+  const srcVid = document.createElement('video');
+  srcVid.src = videoUrl;
+  srcVid.muted = true;
+  srcVid.playsInline = true;
+  await new Promise((res) => { srcVid.onloadedmetadata = res; });
+
+  const natW = srcVid.videoWidth || 1280;
+  const natH = srcVid.videoHeight || 720;
+  const scale = Math.min(1, maxW / Math.max(1, natW));
+  const w = Math.max(2, Math.round(natW * scale));
+  const h = Math.max(2, Math.round(natH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  const frames = [];
+  for (let i = 0; i < frameCount; i++) {
+    const t = startSec + (i / frameCount) * (endSec - startSec);
+    srcVid.currentTime = Math.min(totalDuration - 0.02, Math.max(0, t));
+    await new Promise((res) => { srcVid.onseeked = res; });
+
+    ctx.drawImage(srcVid, 0, 0, w, h);
+    drawVideoOverlays(ctx, w, h, t - startSec, overlayText, overlayPos, addTs);
+    frames.push(ctx.getImageData(0, 0, w, h).data);
+
+    const pct = Math.min(95, Math.round(((i + 1) / frameCount) * 90));
+    $('export-progress-fill').style.width = `${pct}%`;
+    $('export-progress-text').textContent = `Capturing GIF frames… ${i + 1}/${frameCount}`;
+  }
+
+  $('export-progress-fill').style.width = '96%';
+  $('export-progress-text').textContent = 'Encoding GIF89a locally…';
+  await new Promise((r) => setTimeout(r, 20));
+
+  const delayCs = Math.max(4, Math.round(100 / fps));
+  const gifBlob = encodeGifBlob(frames, w, h, delayCs);
+  const title = ($('video-title').value.trim() || record.title) + ' (GIF)';
+  const filename = buildFilename(settings?.filenameTemplate, 'gif', { title });
+
+  const thumbUrl = canvas.toDataURL('image/jpeg', 0.78);
+  await saveCapture({
+    type: 'image',
+    title,
+    url: 'Exported Animated GIF',
+    createdAt: Date.now(),
+    width: w,
+    height: h,
+    mimeType: 'image/gif',
+    blob: gifBlob,
+    thumbnailDataUrl: thumbUrl
+  });
+
+  $('export-progress-fill').style.width = '100%';
+  triggerDownload(gifBlob, filename);
+  showToast(`Exported animated GIF: ${filename}`);
+}
+
 async function exportTrimmedClip() {
   if (!record || !videoUrl) return;
   const startSec = Number($('trim-start').value);
@@ -76,14 +194,24 @@ async function exportTrimmedClip() {
   const overlayText = $('overlay-text').value.trim();
   const overlayPos = $('overlay-pos').value;
   const addTs = $('chk-video-ts').checked;
+  const muteExport = $('chk-mute-export').checked;
+  const speed = Number($('sel-speed').value) || 1;
 
   $('btn-export-trimmed').disabled = true;
   $('export-progress-wrap').classList.remove('hidden');
+  $('export-progress-fill').style.width = '0%';
 
+  let rafId = null;
   try {
+    if (format === 'gif') {
+      await exportAnimatedGif(startSec, endSec, overlayText, overlayPos, addTs);
+      return;
+    }
+
     const srcVid = document.createElement('video');
     srcVid.src = videoUrl;
-    srcVid.muted = false;
+    srcVid.muted = muteExport;
+    srcVid.playbackRate = speed;
     srcVid.playsInline = true;
     await new Promise((res) => { srcVid.onloadedmetadata = res; });
 
@@ -94,15 +222,16 @@ async function exportTrimmedClip() {
     canvas.height = h;
     const ctx = canvas.getContext('2d');
 
-    // Capture audio cleanly via captureStream if available
     const outStream = canvas.captureStream(30);
-    try {
-      const vidStream = srcVid.captureStream ? srcVid.captureStream() : null;
-      if (vidStream) {
-        vidStream.getAudioTracks().forEach((t) => outStream.addTrack(t));
+    if (!muteExport) {
+      try {
+        const vidStream = srcVid.captureStream ? srcVid.captureStream() : null;
+        if (vidStream) {
+          vidStream.getAudioTracks().forEach((t) => outStream.addTrack(t));
+        }
+      } catch {
+        // Proceed video-only if audio capture is restricted
       }
-    } catch {
-      // Proceed with video-only if audio capture is restricted
     }
 
     const mimeType = pickMime(format);
@@ -120,47 +249,17 @@ async function exportTrimmedClip() {
     rec.start(250);
     await srcVid.play();
 
-    let rafId = null;
     const renderLoop = () => {
       ctx.drawImage(srcVid, 0, 0, w, h);
+      drawVideoOverlays(ctx, w, h, srcVid.currentTime - startSec, overlayText, overlayPos, addTs);
 
-      if (overlayText) {
-        ctx.save();
-        ctx.font = `bold ${Math.max(18, Math.round(h * 0.032))}px Inter, sans-serif`;
-        const tw = ctx.measureText(overlayText).width;
-        const padX = 18;
-        const boxH = Math.max(36, Math.round(h * 0.06));
-        const bx = (w - tw - padX * 2) / 2;
-        const by = overlayPos === 'top' ? 24 : h - boxH - 24;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-        ctx.fillRect(bx, by, tw + padX * 2, boxH);
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(overlayText, w / 2, by + boxH / 2);
-        ctx.restore();
-      }
-
-      if (addTs) {
-        ctx.save();
-        const label = formatDuration(srcVid.currentTime - startSec);
-        ctx.font = 'bold 16px monospace';
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
-        ctx.fillRect(18, 18, 86, 30);
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, 61, 33);
-        ctx.restore();
-      }
-
-      const pct = Math.min(100, Math.round(((srcVid.currentTime - startSec) / (endSec - startSec)) * 100));
+      const pct = Math.min(100, Math.round(((srcVid.currentTime - startSec) / Math.max(0.1, endSec - startSec)) * 100));
       $('export-progress-fill').style.width = `${pct}%`;
       $('export-progress-text').textContent = `Processing locally… ${pct}%`;
 
       if (srcVid.currentTime >= endSec || srcVid.ended) {
         srcVid.pause();
-        rec.stop();
+        if (rec.state !== 'inactive') rec.stop();
         cancelAnimationFrame(rafId);
       } else {
         rafId = requestAnimationFrame(renderLoop);
@@ -173,7 +272,6 @@ async function exportTrimmedClip() {
     const title = ($('video-title').value.trim() || record.title) + ' (Trimmed)';
     const filename = buildFilename(settings?.filenameTemplate, ext, { title });
 
-    // Also save trimmed clip into Local Library
     await saveCapture({
       type: 'video',
       title,
@@ -181,7 +279,7 @@ async function exportTrimmedClip() {
       createdAt: Date.now(),
       width: w,
       height: h,
-      duration: Math.round(endSec - startSec),
+      duration: Math.max(1, Math.round((endSec - startSec) / speed)),
       mimeType,
       blob: outBlob,
       thumbnailDataUrl: record.thumbnailDataUrl || ''
@@ -190,6 +288,7 @@ async function exportTrimmedClip() {
     triggerDownload(outBlob, filename);
     showToast(`Exported & saved ${filename}!`);
   } catch (err) {
+    if (rafId) cancelAnimationFrame(rafId);
     showToast('Export failed: ' + (err.message || err));
   } finally {
     $('btn-export-trimmed').disabled = false;
@@ -215,6 +314,18 @@ async function grabCurrentFrame() {
   showToast('Frame opened in Screenshot Annotation Studio!');
 }
 
+function applyResolvedDuration(dur) {
+  if (!Number.isFinite(dur) || dur <= 0) return;
+  totalDuration = dur;
+  $('trim-start').max = String(totalDuration);
+  $('trim-end').max = String(totalDuration);
+  if (Number($('trim-end').value) > totalDuration || Number($('trim-end').value) === 100) {
+    $('trim-end').value = String(totalDuration);
+  }
+  $('video-meta').textContent = `${formatDuration(totalDuration)} • ${formatBytes(record.size || record.blob.size)}`;
+  updateTrimLabels();
+}
+
 async function init() {
   settings = await getSettings();
   applyTheme(settings.theme);
@@ -222,7 +333,7 @@ async function init() {
   const id = new URLSearchParams(location.search).get('id');
   if (!id) {
     showToast('No video selected — opening Local Library.');
-    setTimeout(() => { location.href = chrome.runtime.getURL('library/library.html'); }, 1200);
+    setTimeout(() => { location.href = chrome.runtime.getURL('library/library.html'); }, 1100);
     return;
   }
 
@@ -237,17 +348,32 @@ async function init() {
   videoEl.src = videoUrl;
 
   videoEl.addEventListener('loadedmetadata', () => {
-    totalDuration = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : (record.duration || 10);
-    $('trim-start').max = String(totalDuration);
-    $('trim-end').max = String(totalDuration);
-    $('trim-start').value = '0';
-    $('trim-end').value = String(totalDuration);
-    $('video-meta').textContent = `${formatDuration(totalDuration)} • ${formatBytes(record.size || record.blob.size)}`;
-    updateTrimLabels();
+    if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+      applyResolvedDuration(videoEl.duration);
+    } else {
+      // Workaround for Chrome MediaRecorder WebM Infinity duration header
+      applyResolvedDuration(record.duration || 10);
+      const fixInfinity = () => {
+        videoEl.removeEventListener('timeupdate', fixInfinity);
+        if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+          applyResolvedDuration(videoEl.duration);
+        }
+        videoEl.currentTime = 0;
+      };
+      videoEl.addEventListener('timeupdate', fixInfinity);
+      videoEl.currentTime = 1e101;
+    }
+  });
+
+  videoEl.addEventListener('durationchange', () => {
+    if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+      applyResolvedDuration(videoEl.duration);
+    }
   });
 
   videoEl.addEventListener('timeupdate', () => {
     $('playhead-readout').textContent = `${formatDuration(videoEl.currentTime)} / ${formatDuration(totalDuration)}`;
+    updateVisualTimeline();
   });
 
   // Title auto-save
@@ -273,22 +399,46 @@ async function init() {
     updateTrimLabels();
   });
 
+  // Set In / Set Out & Frame Step
+  const setInAtPlayhead = () => {
+    const t = Math.min(Number($('trim-end').value) - 0.5, videoEl.currentTime);
+    $('trim-start').value = String(Math.max(0, t));
+    updateTrimLabels();
+  };
+  const setOutAtPlayhead = () => {
+    const t = Math.max(Number($('trim-start').value) + 0.5, videoEl.currentTime);
+    $('trim-end').value = String(Math.min(totalDuration, t));
+    updateTrimLabels();
+  };
+  $('btn-set-in').addEventListener('click', setInAtPlayhead);
+  $('btn-set-out').addEventListener('click', setOutAtPlayhead);
+  $('btn-step-back').addEventListener('click', () => { videoEl.currentTime = Math.max(0, videoEl.currentTime - 0.5); });
+  $('btn-step-fwd').addEventListener('click', () => { videoEl.currentTime = Math.min(totalDuration, videoEl.currentTime + 0.5); });
+
   $('btn-play-trim').addEventListener('click', () => {
     const startSec = Number($('trim-start').value);
     const endSec = Number($('trim-end').value);
+    if (activeTrimStopHandler) {
+      videoEl.removeEventListener('timeupdate', activeTrimStopHandler);
+    }
     videoEl.currentTime = startSec;
     videoEl.play();
-    const stopCheck = () => {
+    activeTrimStopHandler = () => {
       if (videoEl.currentTime >= endSec) {
         videoEl.pause();
-        videoEl.removeEventListener('timeupdate', stopCheck);
+        videoEl.removeEventListener('timeupdate', activeTrimStopHandler);
+        activeTrimStopHandler = null;
       }
     };
-    videoEl.addEventListener('timeupdate', stopCheck);
+    videoEl.addEventListener('timeupdate', activeTrimStopHandler);
   });
 
   $('sel-speed').addEventListener('change', (e) => {
     videoEl.playbackRate = Number(e.target.value) || 1;
+  });
+
+  $('export-format').addEventListener('change', (e) => {
+    $('gif-options').classList.toggle('hidden', e.target.value !== 'gif');
   });
 
   $('overlay-text').addEventListener('input', updateOverlayPreview);
@@ -309,9 +459,25 @@ async function init() {
   });
 
   $('btn-delete').addEventListener('click', async () => {
-    if (!confirm('Delete this recording permanently from your local library?')) return;
+    const ok = await showConfirmDialog({
+      title: 'Delete Recording',
+      message: 'Permanently delete this recording from your local browser library?',
+      confirmText: 'Delete',
+      danger: true
+    });
+    if (!ok) return;
     await deleteCapture(record.id);
     location.href = chrome.runtime.getURL('library/library.html');
+  });
+
+  // Keyboard shortcuts (I = Set In, O = Set Out, Left/Right = step 0.5s)
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') return;
+    const k = e.key.toLowerCase();
+    if (k === 'i') setInAtPlayhead();
+    else if (k === 'o') setOutAtPlayhead();
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); videoEl.currentTime = Math.max(0, videoEl.currentTime - 0.5); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); videoEl.currentTime = Math.min(totalDuration, videoEl.currentTime + 0.5); }
   });
 }
 

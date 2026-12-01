@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yasin Screenshot — My Local Library</title>
+  <link rel="stylesheet" href="../lib/theme.css">
+  <link rel="stylesheet" href="library.css">
+</head>
+<body>
+  <div class="lib-shell">
+    <header class="lib-header">
+      <div class="brand-row">
+        <img src="../icons/icon32.png" alt="Yasin Screenshot" class="logo-sm">
+        <div>
+          <h1>My Local Library</h1>
+          <span class="badge-free">Stored 100% On Your Device (IndexedDB) • Zero Cloud Uploads</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-new-record" class="btn btn-primary">New Recording</button>
+        <button id="btn-import-file" class="btn">Import Image / Video</button>
+        <button id="btn-open-options" class="btn btn-ghost">Settings</button>
+      </div>
+    </header>
+
+    <section class="lib-toolbar">
+      <div class="filter-tabs" id="filter-tabs">
+        <button class="filter-tab active" data-filter="all">All (<span id="cnt-all">0</span>)</button>
+        <button class="filter-tab" data-filter="image">Screenshots (<span id="cnt-img">0</span>)</button>
+        <button class="filter-tab" data-filter="video">Videos (<span id="cnt-vid">0</span>)</button>
+        <button class="filter-tab" data-filter="starred">★ Starred</button>
+      </div>
+
+      <div class="search-sort">
+        <input type="search" id="search-input" class="search-box" placeholder="Search titles or URLs…">
+        <select id="sort-select" class="sort-select">
+          <option value="newest">Newest First</option>
+          <option value="oldest">Oldest First</option>
+          <option value="name">Name (A–Z)</option>
+          <option value="size">Largest First</option>
+        </select>
+      </div>
+    </section>
+
+    <div class="storage-strip">
+      <span id="storage-summary">0 items • 0 B used locally</span>
+      <button id="btn-clear-all" class="btn btn-ghost" style="color:var(--danger);font-size:12px;">Clear All Local Captures</button>
+    </div>
+
+    <main id="cards-grid" class="cards-grid"></main>
+
+    <div id="empty-state" class="empty-state hidden">
+      <div class="empty-icon">📂</div>
+      <h2>No local captures yet</h2>
+      <p>Take a screenshot, record your screen, or import a local image/video to get started.</p>
+    </div>
+  </div>
+
+  <input type="file" id="import-input" accept="image/*,video/*" class="hidden">
+  <div id="toast" class="toast"></div>
+  <script type="module" src="library.js"></script>
+</body>
+</html>

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yasin Screenshot — Local Screen Recorder Studio</title>
+  <link rel="stylesheet" href="../lib/theme.css">
+  <link rel="stylesheet" href="recorder.css">
+</head>
+<body>
+  <div class="recorder-shell">
+    <header class="rec-header">
+      <div class="brand-row">
+        <img src="../icons/icon32.png" alt="Yasin Screenshot" class="logo-sm">
+        <div>
+          <h1 id="page-heading">Yasin Screen Recorder Studio</h1>
+          <span class="badge-free">100% Free &amp; Local • Unlimited Recording • No Watermarks</span>
+        </div>
+      </div>
+      <div class="header-right">
+        <button id="btn-open-library" class="btn">My Local Library</button>
+        <button id="btn-open-options" class="btn btn-ghost">Settings</button>
+      </div>
+    </header>
+
+    <main class="rec-main">
+      <!-- Left Configuration Panel -->
+      <aside class="rec-sidebar" id="config-panel">
+        <div class="card">
+          <h3>Recording Mode</h3>
+          <div class="mode-pills" id="mode-pills">
+            <button class="pill active" data-mode="desktop">Desktop / Window</button>
+            <button class="pill" data-mode="tab">Browser Tab</button>
+            <button class="pill" data-mode="area">Custom Area</button>
+            <button class="pill" data-mode="camera">Camera Only</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Video Quality &amp; Format</h3>
+          <div class="field-row">
+            <label for="cfg-quality">Resolution</label>
+            <select id="cfg-quality">
+              <option value="720p">720p HD (1280×720)</option>
+              <option value="1080p" selected>1080p Full HD (1920×1080)</option>
+              <option value="4k">4K Ultra HD (3840×2160)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="cfg-fps">Frame Rate</label>
+            <select id="cfg-fps">
+              <option value="30" selected>30 FPS</option>
+              <option value="60">60 FPS</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="cfg-format">Output Format</label>
+            <select id="cfg-format">
+              <option value="webm" selected>WebM (VP9 / VP8)</option>
+              <option value="mp4">MP4 (H.264 if supported)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="cfg-countdown">Countdown</label>
+            <select id="cfg-countdown">
+              <option value="0">Off</option>
+              <option value="3" selected>3 seconds</option>
+              <option value="5">5 seconds</option>
+              <option value="10">10 seconds</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Audio &amp; Webcam Overlay</h3>
+          <label class="chk-row">
+            <span>Microphone Audio</span>
+            <input type="checkbox" id="cfg-mic" checked>
+          </label>
+          <select id="cfg-mic-device" class="device-select"></select>
+
+          <label class="chk-row">
+            <span>System / Tab Audio</span>
+            <input type="checkbox" id="cfg-sys-audio" checked>
+          </label>
+
+          <label class="chk-row">
+            <span>Embed Webcam (PiP)</span>
+            <input type="checkbox" id="cfg-webcam">
+          </label>
+          <select id="cfg-cam-device" class="device-select"></select>
+
+          <div class="field-row">
+            <label for="cfg-cam-pos">Webcam Corner</label>
+            <select id="cfg-cam-pos">
+              <option value="bottom-left" selected>Bottom Left</option>
+              <option value="bottom-right">Bottom Right</option>
+              <option value="top-left">Top Left</option>
+              <option value="top-right">Top Right</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="cfg-cam-shape">Webcam Shape</label>
+            <select id="cfg-cam-shape">
+              <option value="circle" selected>Circle</option>
+              <option value="rounded">Rounded Rect</option>
+            </select>
+          </div>
+          <label class="chk-row">
+            <span>Show Live Drawing Toolbar (Tab)</span>
+            <input type="checkbox" id="cfg-live-toolbar" checked>
+          </label>
+        </div>
+      </aside>
+
+      <!-- Right Live Preview & Control Stage -->
+      <section class="rec-stage">
+        <div class="preview-box" id="preview-box">
+          <canvas id="preview-canvas" width="1280" height="720"></canvas>
+          <div id="stage-placeholder" class="stage-placeholder">
+            <div class="placeholder-icon">🎥</div>
+            <h2 id="placeholder-title">Ready to Record Locally</h2>
+            <p id="placeholder-desc">Choose your recording mode and click Start below. Your video stays 100% on your device.</p>
+          </div>
+          <div id="countdown-banner" class="countdown-banner hidden">3</div>
+          <div id="live-pill" class="live-pill hidden">
+            <span class="rec-dot"></span>
+            <span id="rec-timer">00:00</span>
+            <span id="rec-size-badge" class="size-badge">0.0 MB</span>
+          </div>
+        </div>
+
+        <!-- Audio Level Meter -->
+        <div class="meter-row">
+          <span class="meter-label">Audio Input Level</span>
+          <div class="meter-track">
+            <div id="audio-meter-fill" class="meter-fill"></div>
+          </div>
+        </div>
+
+        <!-- Action Controls -->
+        <div class="controls-bar">
+          <button id="btn-start" class="btn btn-primary btn-lg">Start Recording</button>
+          <button id="btn-capture-desktop-frame" class="btn btn-primary btn-lg hidden">Select Screen / Window to Capture</button>
+          <button id="btn-pause" class="btn btn-lg hidden">Pause</button>
+          <button id="btn-mute" class="btn btn-lg hidden">Mute Mic</button>
+          <button id="btn-snapshot" class="btn btn-lg hidden">Take Snapshot</button>
+          <button id="btn-stop" class="btn btn-danger btn-lg hidden">Stop &amp; Open Video Editor</button>
+          <button id="btn-discard" class="btn btn-ghost hidden">Discard</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="recorder.js"></script>
+</body>
+</html>

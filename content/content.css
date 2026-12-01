@@ -1,0 +1,246 @@
+/* Yasin Screenshot — Content Script Overlays (Area Select, Countdown, Full-Page Progress, Live Recording Annotation) */
+#yasin-area-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483645 !important;
+  cursor: crosshair !important;
+  user-select: none !important;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+}
+
+#yasin-area-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  background: rgba(15, 23, 42, 0.45) !important;
+  pointer-events: none !important;
+}
+
+#yasin-area-box {
+  position: fixed !important;
+  border: 2px solid #3b82f6 !important;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.48) !important;
+  background: transparent !important;
+  display: none;
+  cursor: move !important;
+}
+
+.yasin-handle {
+  position: absolute !important;
+  width: 10px !important;
+  height: 10px !important;
+  background: #ffffff !important;
+  border: 2px solid #2563eb !important;
+  border-radius: 50% !important;
+  z-index: 2 !important;
+}
+.yasin-handle[data-dir="nw"] { top: -6px; left: -6px; cursor: nwse-resize; }
+.yasin-handle[data-dir="n"]  { top: -6px; left: calc(50% - 5px); cursor: ns-resize; }
+.yasin-handle[data-dir="ne"] { top: -6px; right: -6px; cursor: nesw-resize; }
+.yasin-handle[data-dir="e"]  { top: calc(50% - 5px); right: -6px; cursor: ew-resize; }
+.yasin-handle[data-dir="se"] { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.yasin-handle[data-dir="s"]  { bottom: -6px; left: calc(50% - 5px); cursor: ns-resize; }
+.yasin-handle[data-dir="sw"] { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.yasin-handle[data-dir="w"]  { top: calc(50% - 5px); left: -6px; cursor: ew-resize; }
+
+#yasin-area-dims {
+  position: absolute !important;
+  top: -28px !important;
+  left: 0 !important;
+  background: #0f172a !important;
+  color: #f8fafc !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  padding: 3px 8px !important;
+  border-radius: 5px !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+}
+
+#yasin-area-toolbar {
+  position: fixed !important;
+  display: none;
+  align-items: center !important;
+  gap: 6px !important;
+  background: #0f172a !important;
+  padding: 6px 8px !important;
+  border-radius: 10px !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35) !important;
+  z-index: 2147483647 !important;
+}
+
+#yasin-area-toolbar button {
+  border: none !important;
+  border-radius: 6px !important;
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  color: #f8fafc !important;
+  background: #1e293b !important;
+  transition: background 0.15s !important;
+}
+#yasin-area-toolbar button:hover {
+  background: #334155 !important;
+}
+#yasin-area-toolbar button.yasin-btn-primary {
+  background: linear-gradient(135deg, #2563eb, #7c3aed) !important;
+}
+#yasin-area-toolbar button.yasin-btn-cancel {
+  background: transparent !important;
+  color: #f87171 !important;
+}
+
+#yasin-area-hint {
+  position: fixed !important;
+  top: 20px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  background: rgba(15, 23, 42, 0.9) !important;
+  color: #ffffff !important;
+  padding: 8px 16px !important;
+  border-radius: 999px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  pointer-events: none !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* Countdown Overlay */
+#yasin-countdown-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(15, 23, 42, 0.38) !important;
+  backdrop-filter: blur(2px) !important;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+}
+
+.yasin-countdown-card {
+  background: rgba(15, 23, 42, 0.92) !important;
+  color: #ffffff !important;
+  padding: 26px 40px !important;
+  border-radius: 20px !important;
+  text-align: center !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45) !important;
+}
+
+.yasin-countdown-num {
+  font-size: 72px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  margin: 8px 0 !important;
+  background: linear-gradient(135deg, #60a5fa, #a78bfa) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+/* Full-Page Progress Pill */
+#yasin-fullpage-pill {
+  position: fixed !important;
+  top: 18px !important;
+  right: 18px !important;
+  z-index: 2147483647 !important;
+  background: #0f172a !important;
+  color: #ffffff !important;
+  padding: 10px 14px !important;
+  border-radius: 12px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35) !important;
+}
+
+#yasin-fullpage-pill button {
+  background: #ef4444 !important;
+  color: #ffffff !important;
+  border: none !important;
+  border-radius: 6px !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+}
+
+/* Live Recording Annotation Overlay & Toolbar */
+#yasin-live-canvas {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 2147483644 !important;
+  pointer-events: none !important;
+}
+
+#yasin-live-canvas.drawing-active {
+  pointer-events: auto !important;
+  cursor: crosshair !important;
+}
+
+#yasin-live-toolbar {
+  position: fixed !important;
+  bottom: 20px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  background: rgba(15, 23, 42, 0.94) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  padding: 7px 10px !important;
+  border-radius: 14px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4) !important;
+  color: #ffffff !important;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+}
+
+#yasin-live-toolbar button {
+  background: transparent !important;
+  border: none !important;
+  color: #e2e8f0 !important;
+  padding: 6px 9px !important;
+  border-radius: 8px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  transition: background 0.15s !important;
+}
+
+#yasin-live-toolbar button:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+#yasin-live-toolbar button.active {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+
+#yasin-live-toolbar button.stop-btn {
+  background: #e11d48 !important;
+  color: #ffffff !important;
+}
+
+.yasin-click-ripple {
+  position: fixed !important;
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 50% !important;
+  border: 3px solid #f43f5e !important;
+  background: rgba(244, 63, 94, 0.2) !important;
+  pointer-events: none !important;
+  z-index: 2147483646 !important;
+  transform: translate(-50%, -50%) scale(0.4);
+  animation: yasinRipple 0.55s ease-out forwards !important;
+}
+
+@keyframes yasinRipple {
+  0% { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.8); opacity: 0; }
+}

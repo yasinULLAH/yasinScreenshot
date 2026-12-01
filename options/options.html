@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yasin Screenshot — Settings &amp; Shortcuts</title>
+  <link rel="stylesheet" href="../lib/theme.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="opt-shell">
+    <header class="opt-header">
+      <div class="brand-row">
+        <img src="../icons/icon48.png" alt="Yasin Screenshot" class="logo-md">
+        <div>
+          <h1>Yasin Screenshot Settings</h1>
+          <span class="badge-free">100% Free &amp; Local • All Features Unlocked • Zero Cloud / Telemetry</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btn-open-library" class="btn">My Local Library</button>
+        <button id="btn-reset-defaults" class="btn btn-ghost">Reset Defaults</button>
+      </div>
+    </header>
+
+    <main class="opt-grid">
+      <!-- General Settings -->
+      <section class="card">
+        <h2>General &amp; Appearance</h2>
+        <div class="setting-row">
+          <div>
+            <strong>Default Popup Tab</strong>
+            <p>Choose whether Capture or Record opens first when clicking the extension icon.</p>
+          </div>
+          <select id="opt-default-tab">
+            <option value="capture">Capture Screenshot</option>
+            <option value="record">Screen Recorder</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Interface Theme</strong>
+            <p>Light Daylight, Dark Mode, or follow your OS theme.</p>
+          </div>
+          <select id="opt-theme">
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+            <option value="system">System Default</option>
+          </select>
+        </div>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Show Right-Click Context Menu</strong>
+            <p>Add quick Yasin Screenshot capture &amp; record items to page right-click menus.</p>
+          </div>
+          <input type="checkbox" id="opt-context-menus">
+        </label>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Auto-Save Captures to Local Library</strong>
+            <p>Automatically archive screenshots and recordings in on-device IndexedDB storage.</p>
+          </div>
+          <input type="checkbox" id="opt-auto-save">
+        </label>
+      </section>
+
+      <!-- Screenshot Capture Settings -->
+      <section class="card">
+        <h2>Screenshot &amp; Full-Page Capture</h2>
+        <div class="setting-row">
+          <div>
+            <strong>Default Export Image Format</strong>
+            <p>Used for quick saves and auto-downloads.</p>
+          </div>
+          <select id="opt-image-format">
+            <option value="png">PNG (Lossless)</option>
+            <option value="jpeg">JPG (Compact)</option>
+            <option value="webp">WebP (Modern)</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>JPG / WebP Quality (<span id="val-img-quality">92</span>%)</strong>
+            <p>Higher quality preserves crisp text and UI edges.</p>
+          </div>
+          <input type="range" id="opt-image-quality" min="60" max="100" value="92">
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>PDF Export Layout</strong>
+            <p>Auto splits very long full-page captures into crisp A4 pages.</p>
+          </div>
+          <select id="opt-pdf-mode">
+            <option value="auto">Auto (Single or Multi-Page A4)</option>
+            <option value="single">Always Single Page</option>
+            <option value="a4-pages">Always A4 Multi-Page</option>
+          </select>
+        </div>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Auto-Download Screenshots</strong>
+            <p>Automatically save screenshots to your Downloads folder without clicking Download.</p>
+          </div>
+          <input type="checkbox" id="opt-auto-dl">
+        </label>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Skip Annotating (Quick Save)</strong>
+            <p>Bypass the Annotation Studio and save visible captures immediately.</p>
+          </div>
+          <input type="checkbox" id="opt-skip-annotate">
+        </label>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Auto-Copy to Clipboard</strong>
+            <p>Automatically copy captured screenshots to your system clipboard.</p>
+          </div>
+          <input type="checkbox" id="opt-auto-copy">
+        </label>
+
+        <div class="setting-row">
+          <div>
+            <strong>Delayed Capture Countdown</strong>
+            <p>Default delay for capturing menus, tooltips, or desktop windows.</p>
+          </div>
+          <select id="opt-delay-sec">
+            <option value="3">3 seconds</option>
+            <option value="5">5 seconds</option>
+            <option value="10">10 seconds</option>
+          </select>
+        </div>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Hide Fixed / Sticky Headers on Full-Page Capture</strong>
+            <p>Prevents sticky navbars from repeating across scrolled slices.</p>
+          </div>
+          <input type="checkbox" id="opt-hide-fixed">
+        </label>
+
+        <div class="setting-row">
+          <div>
+            <strong>Full-Page Scroll Delay (<span id="val-scroll-delay">320</span> ms)</strong>
+            <p>Increase if lazy-loaded images need extra time to render while scrolling.</p>
+          </div>
+          <input type="range" id="opt-scroll-delay" min="200" max="1200" step="40" value="320">
+        </div>
+      </section>
+
+      <!-- Naming & Timestamp -->
+      <section class="card">
+        <h2>Filename &amp; Timestamp Formatting</h2>
+        <label class="setting-row toggle">
+          <div>
+            <strong>Stamp Timestamp &amp; Page URL by Default</strong>
+            <p>Adds a clean dark metadata bar at the bottom of captured screenshots.</p>
+          </div>
+          <input type="checkbox" id="opt-timestamp-url">
+        </label>
+
+        <div class="setting-row">
+          <div>
+            <strong>Date/Time Format</strong>
+            <p>Tokens: YYYY, MM, DD, HH, hh, mm, ss, A</p>
+          </div>
+          <input type="text" id="opt-datetime-fmt" class="text-input" value="YYYY-MM-DD HH:mm:ss">
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Filename Template</strong>
+            <p>Tokens: {date}, {time}, {title}, {domain}</p>
+          </div>
+          <input type="text" id="opt-filename-tpl" class="text-input" value="yasin-screenshot-{date}-{time}">
+        </div>
+        <div class="preview-pill">Preview: <code id="filename-preview">yasin-screenshot-2026-12-01.png</code></div>
+      </section>
+
+      <!-- Screen Recorder Defaults -->
+      <section class="card">
+        <h2>Screen Recorder Defaults</h2>
+        <div class="setting-row">
+          <div>
+            <strong>Default Video Resolution</strong>
+            <p>720p, 1080p Full HD, or 4K Ultra HD — all 100% free.</p>
+          </div>
+          <select id="opt-rec-quality">
+            <option value="720p">720p HD</option>
+            <option value="1080p">1080p Full HD</option>
+            <option value="4k">4K Ultra HD</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Default Frame Rate &amp; Format</strong>
+            <p>Choose smooth 60 FPS or standard 30 FPS in WebM or MP4.</p>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <select id="opt-rec-fps">
+              <option value="30">30 FPS</option>
+              <option value="60">60 FPS</option>
+            </select>
+            <select id="opt-rec-format">
+              <option value="webm">WebM</option>
+              <option value="mp4">MP4</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Webcam PiP Shape &amp; Corner</strong>
+            <p>Default position and frame when embedding your webcam.</p>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <select id="opt-cam-shape">
+              <option value="circle">Circle</option>
+              <option value="rounded">Rounded</option>
+            </select>
+            <select id="opt-cam-pos">
+              <option value="bottom-left">Bottom-Left</option>
+              <option value="bottom-right">Bottom-Right</option>
+              <option value="top-left">Top-Left</option>
+              <option value="top-right">Top-Right</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Show Live Drawing Toolbar While Recording</strong>
+            <p>Draw arrows, pen marks, and click highlights live on browser tabs.</p>
+          </div>
+          <input type="checkbox" id="opt-live-toolbar">
+        </label>
+      </section>
+
+      <!-- Keyboard Shortcuts -->
+      <section class="card">
+        <h2>Keyboard Shortcuts</h2>
+        <ul class="shortcut-list">
+          <li><span>Capture Visible Part</span><kbd>Alt + Shift + V</kbd></li>
+          <li><span>Capture Full Scrolling Page</span><kbd>Alt + Shift + F</kbd></li>
+          <li><span>Capture Selected Area</span><kbd>Alt + Shift + S</kbd></li>
+          <li><span>Open Screen Recorder Studio</span><kbd>Alt + Shift + R</kbd></li>
+        </ul>
+        <button id="btn-customize-shortcuts" class="btn btn-primary" style="align-self:flex-start;">Customize in Chrome Shortcuts</button>
+      </section>
+
+      <!-- Local Data & Backup -->
+      <section class="card">
+        <h2>Local Storage &amp; Settings Backup</h2>
+        <div id="storage-info" class="preview-pill">Calculating local storage…</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+          <button id="btn-export-settings" class="btn">Export Settings JSON</button>
+          <button id="btn-import-settings" class="btn">Import Settings JSON</button>
+          <button id="btn-clear-library" class="btn btn-danger">Clear Local Library</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <input type="file" id="import-settings-file" accept="application/json" class="hidden">
+  <div id="toast" class="toast"></div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

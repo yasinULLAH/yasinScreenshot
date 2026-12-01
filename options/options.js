@@ -1,0 +1,156 @@
+/**
+ * Yasin Screenshot — Options & Settings Controller
+ */
+import { getSettings, saveSettings, resetSettings, applyTheme, buildFilename, formatBytes } from '../lib/settings.js';
+import { getStorageStats, clearAllCaptures } from '../lib/storage.js';
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function updateFilenamePreview(s) {
+  const ext = s.imageFormat === 'jpeg' ? 'jpg' : (s.imageFormat || 'png');
+  $('filename-preview').textContent = buildFilename(s.filenameTemplate, ext, {
+    title: 'Example Page',
+    url: 'https://example.com/demo'
+  });
+}
+
+function populateForm(s) {
+  $('opt-default-tab').value = s.defaultTab;
+  $('opt-theme').value = s.theme;
+  $('opt-context-menus').checked = Boolean(s.showContextMenus);
+  $('opt-auto-save').checked = Boolean(s.autoSaveToLibrary);
+
+  $('opt-image-format').value = s.imageFormat;
+  $('opt-image-quality').value = String(s.imageQuality);
+  $('val-img-quality').textContent = String(s.imageQuality);
+  $('opt-pdf-mode').value = s.pdfMode || 'auto';
+  $('opt-auto-dl').checked = Boolean(s.autoDownloadScreenshot);
+  $('opt-skip-annotate').checked = Boolean(s.skipAnnotating);
+  $('opt-auto-copy').checked = Boolean(s.autoCopyToClipboard);
+  $('opt-delay-sec').value = String(s.delaySeconds);
+  $('opt-hide-fixed').checked = s.hideFixedElements !== false;
+  $('opt-scroll-delay').value = String(s.scrollDelayMs);
+  $('val-scroll-delay').textContent = String(s.scrollDelayMs);
+
+  $('opt-timestamp-url').checked = Boolean(s.addTimestampUrl);
+  $('opt-datetime-fmt').value = s.dateTimeFormat;
+  $('opt-filename-tpl').value = s.filenameTemplate;
+
+  $('opt-rec-quality').value = s.recordQuality;
+  $('opt-rec-fps').value = String(s.recordFps);
+  $('opt-rec-format').value = s.recordFormat;
+  $('opt-cam-shape').value = s.webcamShape;
+  $('opt-cam-pos').value = s.webcamPosition;
+  $('opt-live-toolbar').checked = s.showLiveToolbar !== false;
+
+  updateFilenamePreview(s);
+}
+
+async function refreshStorageInfo() {
+  const stats = await getStorageStats();
+  $('storage-info').textContent = `${stats.imageCount} screenshots • ${stats.videoCount} videos • ${formatBytes(stats.totalBytes)} stored locally on device`;
+}
+
+async function init() {
+  let settings = await getSettings();
+  applyTheme(settings.theme);
+  populateForm(settings);
+  await refreshStorageInfo();
+
+  const bind = (id, key, transform = (v) => v, onAfter = null) => {
+    const el = $(id);
+    const evt = el.type === 'text' || el.type === 'range' ? 'input' : 'change';
+    el.addEventListener(evt, async () => {
+      const val = el.type === 'checkbox' ? el.checked : transform(el.value);
+      settings = await saveSettings({ [key]: val });
+      if (onAfter) onAfter(val, settings);
+      showToast('Settings saved');
+    });
+  };
+
+  bind('opt-default-tab', 'defaultTab');
+  bind('opt-theme', 'theme', (v) => v, (val) => applyTheme(val));
+  bind('opt-context-menus', 'showContextMenus');
+  bind('opt-auto-save', 'autoSaveToLibrary');
+
+  bind('opt-image-format', 'imageFormat', (v) => v, (_v, s) => updateFilenamePreview(s));
+  bind('opt-image-quality', 'imageQuality', Number, (val) => { $('val-img-quality').textContent = String(val); });
+  bind('opt-pdf-mode', 'pdfMode');
+  bind('opt-auto-dl', 'autoDownloadScreenshot');
+  bind('opt-skip-annotate', 'skipAnnotating');
+  bind('opt-auto-copy', 'autoCopyToClipboard');
+  bind('opt-delay-sec', 'delaySeconds', Number);
+  bind('opt-hide-fixed', 'hideFixedElements');
+  bind('opt-scroll-delay', 'scrollDelayMs', Number, (val) => { $('val-scroll-delay').textContent = String(val); });
+
+  bind('opt-timestamp-url', 'addTimestampUrl');
+  bind('opt-datetime-fmt', 'dateTimeFormat');
+  bind('opt-filename-tpl', 'filenameTemplate', (v) => v, (_v, s) => updateFilenamePreview(s));
+
+  bind('opt-rec-quality', 'recordQuality');
+  bind('opt-rec-fps', 'recordFps', Number);
+  bind('opt-rec-format', 'recordFormat');
+  bind('opt-cam-shape', 'webcamShape');
+  bind('opt-cam-pos', 'webcamPosition');
+  bind('opt-live-toolbar', 'showLiveToolbar');
+
+  $('btn-open-library').addEventListener('click', () => {
+    location.href = chrome.runtime.getURL('library/library.html');
+  });
+
+  $('btn-customize-shortcuts').addEventListener('click', () => {
+    chrome.runtime.sendMessage({ action: 'OPEN_SHORTCUTS' });
+  });
+
+  $('btn-reset-defaults').addEventListener('click', async () => {
+    if (!confirm('Reset all Yasin Screenshot settings to defaults?')) return;
+    settings = await resetSettings();
+    applyTheme(settings.theme);
+    populateForm(settings);
+    showToast('Settings reset to defaults');
+  });
+
+  $('btn-export-settings').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'yasin-screenshot-settings.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    showToast('Settings exported');
+  });
+
+  $('btn-import-settings').addEventListener('click', () => $('import-settings-file').click());
+  $('import-settings-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      settings = await saveSettings(parsed);
+      applyTheme(settings.theme);
+      populateForm(settings);
+      showToast('Settings imported successfully!');
+    } catch {
+      showToast('Invalid JSON settings file.');
+    }
+    e.target.value = '';
+  });
+
+  $('btn-clear-library').addEventListener('click', async () => {
+    if (!confirm('Delete ALL local screenshots and recordings from your device?')) return;
+    await clearAllCaptures();
+    await refreshStorageInfo();
+    showToast('Local library cleared');
+  });
+}
+
+init();

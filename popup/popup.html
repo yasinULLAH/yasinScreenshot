@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yasin Screenshot</title>
+  <link rel="stylesheet" href="../lib/theme.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-shell">
+    <!-- Top Brand Bar -->
+    <header class="popup-header">
+      <div class="brand">
+        <img src="../icons/icon32.png" alt="Yasin Screenshot" class="brand-icon">
+        <div>
+          <div class="brand-title">Yasin Screenshot</div>
+          <div class="brand-sub">100% Free &amp; Local</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btn-library" class="btn btn-ghost btn-icon" title="My Local Library">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        </button>
+        <button id="btn-theme" class="btn btn-ghost btn-icon" title="Toggle Dark/Light Theme">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <button id="btn-options" class="btn btn-ghost btn-icon" title="Settings &amp; Shortcuts">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Active Recording Banner (shown when recording is running) -->
+    <section id="active-rec-banner" class="active-rec-banner hidden">
+      <div class="rec-status-row">
+        <span class="rec-dot"></span>
+        <span id="rec-status-text">Recording in progress…</span>
+      </div>
+      <div class="rec-controls-row">
+        <button id="btn-rec-pause" class="btn">Pause</button>
+        <button id="btn-rec-stop" class="btn btn-danger">Stop &amp; Save</button>
+      </div>
+    </section>
+
+    <!-- Primary Tabs: Record / Capture -->
+    <nav class="tab-bar" role="tablist">
+      <button id="tab-record" class="tab-btn" data-tab="record" role="tab">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        Record
+      </button>
+      <button id="tab-capture" class="tab-btn active" data-tab="capture" role="tab">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        Capture
+      </button>
+    </nav>
+
+    <!-- CAPTURE TAB PANEL -->
+    <main id="panel-capture" class="tab-panel">
+      <div class="section-label">Capture Page</div>
+      <div class="action-list">
+        <button class="action-item" id="act-visible">
+          <div class="action-icon blue">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+          </div>
+          <div class="action-info">
+            <div class="action-title">Visible Part</div>
+            <div class="action-desc">Capture current browser viewport</div>
+          </div>
+          <span class="shortcut-pill">Alt+Shift+V</span>
+        </button>
+
+        <button class="action-item" id="act-fullpage">
+          <div class="action-icon violet">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="13" y2="15"/></svg>
+          </div>
+          <div class="action-info">
+            <div class="action-title">Full Page</div>
+            <div class="action-desc">Auto-scroll &amp; stitch entire webpage</div>
+          </div>
+          <span class="shortcut-pill">Alt+Shift+F</span>
+        </button>
+
+        <button class="action-item" id="act-area">
+          <div class="action-icon teal">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          </div>
+          <div class="action-info">
+            <div class="action-title">Selected Area</div>
+            <div class="action-desc">Drag region • Edit, copy or download</div>
+          </div>
+          <span class="shortcut-pill">Alt+Shift+S</span>
+        </button>
+
+        <button class="action-item" id="act-delay">
+          <div class="action-icon amber">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><path d="M9 2h6"/></svg>
+          </div>
+          <div class="action-info">
+            <div class="action-title">Visible Part After Delay</div>
+            <div class="action-desc">Countdown for menus &amp; hover states</div>
+          </div>
+          <select id="sel-delay-sec" class="inline-select" title="Delay seconds">
+            <option value="3">3s</option>
+            <option value="5">5s</option>
+            <option value="10">10s</option>
+          </select>
+        </button>
+      </div>
+
+      <div class="section-label">Desktop &amp; Local Image</div>
+      <div class="action-list">
+        <button class="action-item" id="act-desktop-shot">
+          <div class="action-icon indigo">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          </div>
+          <div class="action-info">
+            <div class="action-title">Entire Screen &amp; App Window</div>
+            <div class="action-desc">Capture any monitor or desktop app</div>
+          </div>
+        </button>
+
+        <button class="action-item" id="act-desktop-delay">
+          <div class="action-icon rose">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><circle cx="12" cy="10" r="3"/></svg>
+          </div>
+          <div class="action-info">
+            <div class="action-title">Screen / Window After Delay</div>
+            <div class="action-desc">Delayed full screen or window capture</div>
+          </div>
+        </button>
+
+        <div class="two-col-actions">
+          <button class="btn compact-btn" id="act-local-img">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Annotate Local Image
+          </button>
+          <button class="btn compact-btn" id="act-clipboard-img">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            Paste Clipboard
+          </button>
+        </div>
+      </div>
+
+      <div class="quick-toggles">
+        <label class="toggle-row">
+          <span>Skip annotating (Quick Save)</span>
+          <input type="checkbox" id="chk-skip-annotate">
+        </label>
+        <label class="toggle-row">
+          <span>Stamp timestamp &amp; page URL</span>
+          <input type="checkbox" id="chk-timestamp-url">
+        </label>
+      </div>
+    </main>
+
+    <!-- RECORD TAB PANEL -->
+    <main id="panel-record" class="tab-panel hidden">
+      <div class="mode-grid" id="rec-mode-grid">
+        <button class="mode-card active" data-mode="desktop">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span>Desktop</span>
+        </button>
+        <button class="mode-card" data-mode="tab">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+          <span>This Tab</span>
+        </button>
+        <button class="mode-card" data-mode="area">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          <span>Custom Area</span>
+        </button>
+        <button class="mode-card" data-mode="camera">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="10" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+          <span>Camera Only</span>
+        </button>
+      </div>
+
+      <div class="rec-options-card">
+        <div class="option-row">
+          <label for="rec-quality">Resolution</label>
+          <select id="rec-quality" class="select-input">
+            <option value="720p">720p HD</option>
+            <option value="1080p">1080p Full HD</option>
+            <option value="4k">4K Ultra HD (Free)</option>
+          </select>
+        </div>
+
+        <div class="option-row">
+          <label for="rec-fps">Frame Rate &amp; Format</label>
+          <div class="inline-pair">
+            <select id="rec-fps" class="select-input">
+              <option value="30">30 FPS</option>
+              <option value="60">60 FPS</option>
+            </select>
+            <select id="rec-format" class="select-input">
+              <option value="webm">WebM</option>
+              <option value="mp4">MP4</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="option-row">
+          <label for="rec-countdown">Countdown</label>
+          <select id="rec-countdown" class="select-input">
+            <option value="0">Off (Instant)</option>
+            <option value="3">3 seconds</option>
+            <option value="5">5 seconds</option>
+            <option value="10">10 seconds</option>
+          </select>
+        </div>
+
+        <label class="toggle-row">
+          <span>Microphone Audio</span>
+          <input type="checkbox" id="rec-mic" checked>
+        </label>
+
+        <label class="toggle-row">
+          <span>System / Tab Audio</span>
+          <input type="checkbox" id="rec-sys-audio" checked>
+        </label>
+
+        <label class="toggle-row">
+          <span>Embed Webcam Overlay (PiP)</span>
+          <input type="checkbox" id="rec-webcam">
+        </label>
+
+        <label class="toggle-row">
+          <span>Live Drawing Toolbar</span>
+          <input type="checkbox" id="rec-live-toolbar" checked>
+        </label>
+      </div>
+
+      <button id="btn-start-recording" class="btn btn-primary start-rec-btn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="7"/></svg>
+        Start Local Recording
+      </button>
+
+      <div class="local-note">Unlimited recording length • Zero watermarks • Saved locally</div>
+    </main>
+
+    <!-- Footer Bar -->
+    <footer class="popup-footer">
+      <button id="footer-library" class="footer-link">My Local Library (<span id="lib-count">0</span>)</button>
+      <button id="footer-shortcuts" class="footer-link">Shortcuts</button>
+    </footer>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

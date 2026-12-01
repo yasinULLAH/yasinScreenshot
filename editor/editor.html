@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yasin Screenshot — Annotation Studio</title>
+  <link rel="stylesheet" href="../lib/theme.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <div class="editor-layout">
+    <!-- Top Header Bar -->
+    <header class="editor-topbar">
+      <div class="topbar-left">
+        <img src="../icons/icon32.png" alt="Yasin Screenshot" class="logo-sm">
+        <input type="text" id="doc-title" class="title-input" value="Untitled Screenshot" aria-label="Screenshot Title">
+        <span id="img-dims-badge" class="dims-badge">0 × 0 px</span>
+      </div>
+
+      <div class="topbar-center">
+        <button id="btn-undo" class="btn btn-icon" title="Undo (Ctrl+Z)" disabled>↶</button>
+        <button id="btn-redo" class="btn btn-icon" title="Redo (Ctrl+Y)" disabled>↷</button>
+        <div class="v-sep"></div>
+        <button id="btn-zoom-out" class="btn btn-icon" title="Zoom Out">−</button>
+        <span id="zoom-label" class="zoom-label">100%</span>
+        <button id="btn-zoom-in" class="btn btn-icon" title="Zoom In">+</button>
+        <button id="btn-zoom-fit" class="btn" title="Fit to Screen">Fit</button>
+        <div class="v-sep"></div>
+        <button id="btn-resize-open" class="btn" title="Resize Image">Resize</button>
+        <button id="btn-rotate-cw" class="btn btn-icon" title="Rotate 90° CW">↻</button>
+        <button id="btn-flip-h" class="btn btn-icon" title="Flip Horizontal">⇄</button>
+        <button id="btn-beautify" class="btn" title="Toggle Gradient Frame &amp; Shadow">Beautify</button>
+        <button id="btn-stamp-banner" class="btn" title="Toggle Timestamp &amp; Page URL Banner">Stamp URL</button>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-copy" class="btn" title="Copy Image to Clipboard">Copy</button>
+        <div class="export-group">
+          <button id="btn-dl-png" class="btn btn-primary" title="Download PNG">PNG</button>
+          <button id="btn-dl-jpg" class="btn" title="Download JPG">JPG</button>
+          <button id="btn-dl-webp" class="btn" title="Download WebP">WebP</button>
+          <button id="btn-dl-pdf" class="btn" title="Download PDF">PDF</button>
+        </div>
+        <button id="btn-print" class="btn btn-icon" title="Print Screenshot">🖨</button>
+        <button id="btn-save-lib" class="btn" title="Save to Local Library">Save</button>
+        <button id="btn-open-lib" class="btn btn-ghost" title="Open Local Library">Library</button>
+      </div>
+    </header>
+
+    <!-- Secondary Property Bar (Context-Sensitive) -->
+    <div class="property-bar" id="property-bar">
+      <div class="prop-group">
+        <label>Color</label>
+        <input type="color" id="prop-color" value="#ef4444" title="Stroke / Primary Color">
+        <div class="swatch-row" id="color-swatches">
+          <button class="swatch" data-color="#ef4444" style="background:#ef4444"></button>
+          <button class="swatch" data-color="#f97316" style="background:#f97316"></button>
+          <button class="swatch" data-color="#eab308" style="background:#eab308"></button>
+          <button class="swatch" data-color="#22c55e" style="background:#22c55e"></button>
+          <button class="swatch" data-color="#2563eb" style="background:#2563eb"></button>
+          <button class="swatch" data-color="#7c3aed" style="background:#7c3aed"></button>
+          <button class="swatch" data-color="#0f172a" style="background:#0f172a"></button>
+          <button class="swatch" data-color="#ffffff" style="background:#ffffff"></button>
+        </div>
+      </div>
+
+      <div class="v-sep"></div>
+
+      <div class="prop-group">
+        <label for="prop-stroke">Stroke</label>
+        <input type="range" id="prop-stroke" min="1" max="24" value="4">
+        <span id="prop-stroke-val">4px</span>
+      </div>
+
+      <div class="prop-group">
+        <label class="inline-chk"><input type="checkbox" id="prop-fill-toggle"> Fill</label>
+        <input type="color" id="prop-fill-color" value="#fef08a" title="Fill / Background Color">
+      </div>
+
+      <div class="v-sep"></div>
+
+      <div class="prop-group" id="prop-text-group">
+        <label for="prop-font">Font</label>
+        <select id="prop-font" class="prop-select">
+          <option value="Inter, -apple-system, sans-serif">Sans-Serif</option>
+          <option value="Georgia, serif">Serif</option>
+          <option value="'Courier New', monospace">Monospace</option>
+          <option value="'Comic Sans MS', cursive">Handwritten</option>
+        </select>
+        <select id="prop-font-size" class="prop-select">
+          <option value="14">14px</option>
+          <option value="18">18px</option>
+          <option value="24" selected>24px</option>
+          <option value="32">32px</option>
+          <option value="44">44px</option>
+          <option value="60">60px</option>
+        </select>
+        <button id="prop-bold" class="btn btn-icon prop-mini" title="Bold"><b>B</b></button>
+        <label class="inline-chk"><input type="checkbox" id="prop-text-bg" checked> Text BG</label>
+      </div>
+
+      <div class="prop-group hidden" id="prop-blur-group">
+        <label for="prop-blur-mode">Redact Mode</label>
+        <select id="prop-blur-mode" class="prop-select">
+          <option value="pixelate">Pixelate (Mosaic)</option>
+          <option value="blur">Gaussian Blur</option>
+          <option value="blackout">Solid Blackout</option>
+        </select>
+        <label for="prop-blur-strength">Strength</label>
+        <input type="range" id="prop-blur-strength" min="6" max="32" value="14">
+      </div>
+
+      <div class="prop-group hidden" id="prop-sticker-group">
+        <label>Sticker</label>
+        <div class="sticker-strip" id="sticker-strip"></div>
+      </div>
+
+      <div class="prop-group hidden" id="prop-crop-group">
+        <label>Aspect</label>
+        <select id="crop-aspect" class="prop-select">
+          <option value="free">Free</option>
+          <option value="16:9">16:9</option>
+          <option value="4:3">4:3</option>
+          <option value="1:1">1:1</option>
+        </select>
+        <button id="btn-crop-apply" class="btn btn-primary">Apply Crop</button>
+        <button id="btn-crop-cancel" class="btn">Cancel</button>
+      </div>
+
+      <div class="prop-group hidden" id="prop-step-group">
+        <span id="step-next-label">Next Step: #1</span>
+        <button id="btn-step-reset" class="btn">Reset to 1</button>
+      </div>
+
+      <div class="prop-spacer"></div>
+      <button id="btn-delete-selected" class="btn btn-danger hidden" title="Delete Selected (Del)">Delete Item</button>
+      <button id="btn-clear-all" class="btn btn-ghost" title="Clear All Annotations">Clear All</button>
+    </div>
+
+    <!-- Workspace Body: Left Tool Dock + Canvas Viewport -->
+    <div class="editor-body">
+      <aside class="tool-dock" id="tool-dock" aria-label="Annotation Tools">
+        <button class="tool-btn active" data-tool="select" title="Select / Move / Resize (V)">
+          <span>↖</span><small>Select</small>
+        </button>
+        <button class="tool-btn" data-tool="crop" title="Crop Image (C)">
+          <span>⬚</span><small>Crop</small>
+        </button>
+        <div class="dock-sep"></div>
+        <button class="tool-btn" data-tool="pen" title="Freehand Pen (P)">
+          <span>✎</span><small>Pen</small>
+        </button>
+        <button class="tool-btn" data-tool="highlighter" title="Highlighter (H)">
+          <span>🖍</span><small>Mark</small>
+        </button>
+        <button class="tool-btn" data-tool="arrow" title="Arrow (A)">
+          <span>↗</span><small>Arrow</small>
+        </button>
+        <button class="tool-btn" data-tool="darrow" title="Double Arrow">
+          <span>↔</span><small>2-Way</small>
+        </button>
+        <button class="tool-btn" data-tool="line" title="Straight Line (L)">
+          <span>╱</span><small>Line</small>
+        </button>
+        <button class="tool-btn" data-tool="rect" title="Rectangle (R)">
+          <span>□</span><small>Rect</small>
+        </button>
+        <button class="tool-btn" data-tool="roundrect" title="Rounded Rectangle">
+          <span>▢</span><small>Round</small>
+        </button>
+        <button class="tool-btn" data-tool="ellipse" title="Circle / Ellipse (O)">
+          <span>◯</span><small>Circle</small>
+        </button>
+        <div class="dock-sep"></div>
+        <button class="tool-btn" data-tool="text" title="Add Text (T)">
+          <span>T</span><small>Text</small>
+        </button>
+        <button class="tool-btn" data-tool="callout" title="Speech Callout Bubble">
+          <span>💬</span><small>Callout</small>
+        </button>
+        <button class="tool-btn" data-tool="step" title="Numbered Step Counter (N)">
+          <span>①</span><small>Steps</small>
+        </button>
+        <div class="dock-sep"></div>
+        <button class="tool-btn" data-tool="blur" title="Blur / Pixelate / Redact (B)">
+          <span>▦</span><small>Blur</small>
+        </button>
+        <button class="tool-btn" data-tool="spotlight" title="Highlight / Spotlight Area">
+          <span>☀</span><small>Spot</small>
+        </button>
+        <button class="tool-btn" data-tool="sticker" title="Stickers &amp; Icons">
+          <span>★</span><small>Sticker</small>
+        </button>
+        <button class="tool-btn" data-tool="image" title="Insert Local Image Stamp">
+          <span>🖼</span><small>Image</small>
+        </button>
+      </aside>
+
+      <!-- Scrollable Canvas Stage -->
+      <main class="canvas-stage" id="canvas-stage">
+        <div id="empty-dropzone" class="empty-dropzone hidden">
+          <div class="drop-card">
+            <h2>Annotate a Local Image or Paste from Clipboard</h2>
+            <p>Drop any PNG, JPG, WebP, or GIF image here, click below to browse, or press <strong>Ctrl+V</strong> to paste.</p>
+            <div class="drop-actions">
+              <button id="btn-pick-file" class="btn btn-primary">Choose Local Image</button>
+              <button id="btn-paste-now" class="btn">Paste from Clipboard</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="canvas-wrapper" id="canvas-wrapper">
+          <canvas id="main-canvas"></canvas>
+          <textarea id="inline-text-editor" class="inline-text-editor hidden" placeholder="Type text…"></textarea>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Hidden File Inputs -->
+  <input type="file" id="file-open-input" accept="image/*" class="hidden">
+  <input type="file" id="file-stamp-input" accept="image/*" class="hidden">
+
+  <!-- Resize Modal -->
+  <div id="resize-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>Resize Image</h3>
+      <div class="modal-row">
+        <label>Width (px)</label>
+        <input type="number" id="resize-w" min="16" max="12000">
+      </div>
+      <div class="modal-row">
+        <label>Height (px)</label>
+        <input type="number" id="resize-h" min="16" max="12000">
+      </div>
+      <label class="inline-chk" style="margin:8px 0;">
+        <input type="checkbox" id="resize-lock" checked> Lock aspect ratio
+      </label>
+      <div class="preset-row">
+        <button type="button" class="btn resize-preset" data-scale="0.25">25%</button>
+        <button type="button" class="btn resize-preset" data-scale="0.5">50%</button>
+        <button type="button" class="btn resize-preset" data-scale="0.75">75%</button>
+        <button type="button" class="btn resize-preset" data-scale="1.5">150%</button>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-resize-cancel" class="btn">Cancel</button>
+        <button id="btn-resize-apply" class="btn btn-primary">Apply Resize</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="editor.js"></script>
+</body>
+</html>

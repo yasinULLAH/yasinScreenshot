@@ -60,8 +60,16 @@
     </div>
 
     <div class="storage-strip">
-      <span id="storage-summary">0 items • 0 B used locally</span>
-      <button id="btn-clear-all" class="btn btn-ghost btn-sm" style="color:var(--danger);">Clear All Local Captures</button>
+      <div class="storage-strip-left">
+        <span id="storage-summary">0 items • 0 B used locally</span>
+        <span id="lib-save-loc-pill" class="save-loc-pill" title="">Saving to: Downloads/YasinScreenshot</span>
+      </div>
+      <div class="storage-strip-actions">
+        <button id="btn-lib-disk-files" class="btn btn-sm" type="button">Saved Disk Files</button>
+        <button id="btn-lib-open-folder" class="btn btn-sm" type="button">Open Folder</button>
+        <button id="btn-lib-change-loc" class="btn btn-sm" type="button">Change Location</button>
+        <button id="btn-clear-all" class="btn btn-ghost btn-sm" style="color:var(--danger);">Clear All Local Captures</button>
+      </div>
     </div>
 
     <main id="cards-grid" class="cards-grid"></main>
@@ -86,10 +94,31 @@
         <div class="lb-actions">
           <button id="lb-edit" class="btn btn-primary btn-sm">Open in Editor</button>
           <button id="lb-download" class="btn btn-sm">Download</button>
+          <button id="lb-save-as" class="btn btn-sm">Save As…</button>
           <button id="lb-close" class="btn btn-ghost btn-icon" title="Close (Esc)">✕</button>
         </div>
       </header>
       <div id="lb-body" class="lightbox-body"></div>
+    </div>
+  </div>
+
+  <div id="disk-files-modal" class="lightbox-backdrop hidden">
+    <div class="lightbox-card disk-modal-card">
+      <header class="lightbox-header">
+        <div>
+          <h3>Saved Local Files on Disk</h3>
+          <span id="disk-modal-sub" class="lb-meta">Current destination &amp; recent exported paths</span>
+        </div>
+        <div class="lb-actions">
+          <button id="btn-disk-open-folder" class="btn btn-sm" type="button">Open Downloads Folder</button>
+          <button id="btn-disk-change-loc" class="btn btn-primary btn-sm" type="button">Change Location</button>
+          <button id="btn-disk-close" class="btn btn-ghost btn-icon" title="Close (Esc)">✕</button>
+        </div>
+      </header>
+      <div class="disk-modal-body">
+        <input type="search" id="disk-modal-search" class="search-box" style="width:100%;" placeholder="Filter saved file paths or filenames…">
+        <div id="disk-modal-list" class="disk-modal-list"></div>
+      </div>
     </div>
   </div>
 

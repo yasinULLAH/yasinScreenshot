@@ -27,6 +27,14 @@ import {
   batchDeleteCaptures,
   clearAllCaptures
 } from '../lib/storage.js';
+import {
+  saveFileToDestination,
+  describeSaveLocation,
+  revealSavedFile,
+  openSavedFile,
+  openDownloadsFolder,
+  listSavedDiskFiles
+} from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -54,15 +62,63 @@ function revokeAllGridUrls() {
   activeObjectUrls = [];
 }
 
-function triggerDownload(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 3000);
+async function saveCaptureToDisk(item, { forceAsk = false } = {}) {
+  if (!item || !item.blob) return null;
+  const ext = getFileExt(item);
+  const filename = buildFilename(settings?.filenameTemplate, ext, { title: item.title, url: item.url });
+  const category = item.type === 'video' ? 'video' : (ext === 'gif' ? 'gif' : 'image');
+  const res = await saveFileToDestination({
+    blob: item.blob,
+    baseFilename: filename,
+    category,
+    settings,
+    captureId: item.id,
+    title: item.title,
+    mimeType: item.mimeType || '',
+    forceAsk
+  });
+  return res;
+}
+
+function updateSaveLocationBadge() {
+  const desc = describeSaveLocation(settings);
+  $('lib-save-loc-pill').textContent = `Saving to: ${desc.shortLabel}`;
+  $('lib-save-loc-pill').title = desc.detail;
+}
+
+async function renderDiskFilesModal() {
+  const desc = describeSaveLocation(settings);
+  $('disk-modal-sub').textContent = `Destination: ${desc.detail}`;
+  const query = ($('disk-modal-search').value || '').trim().toLowerCase();
+  const list = await listSavedDiskFiles(80);
+  const filtered = query
+    ? list.filter((f) => (f.fileName || '').toLowerCase().includes(query) || (f.fullPath || '').toLowerCase().includes(query))
+    : list;
+
+  const container = $('disk-modal-list');
+  container.innerHTML = '';
+  if (filtered.length === 0) {
+    container.innerHTML = '<div class="lb-meta">No saved local files found yet. Save or export a capture to see its exact path here.</div>';
+    return;
+  }
+
+  for (const entry of filtered) {
+    const row = document.createElement('div');
+    row.className = 'disk-file-row';
+    row.innerHTML = `
+      <div class="disk-file-info">
+        <div class="disk-file-name">${escapeHtml(entry.fileName || entry.title)}</div>
+        <div class="disk-file-path">${escapeHtml(entry.fullPath || entry.relativePath)}</div>
+        <div class="disk-file-meta">${escapeHtml((entry.mediaType || 'file').toUpperCase())} • ${formatBytes(entry.size || 0)} • ${formatDateTime(entry.savedAt || Date.now(), 'YYYY-MM-DD HH:mm:ss')}${entry.exists === false ? ' • Moved/Deleted' : ''}</div>
+      </div>
+      <div class="disk-file-actions">
+        ${entry.downloadId ? `<button type="button" class="btn btn-sm" data-modal-reveal="${entry.downloadId}">Show in Folder</button>` : ''}
+        ${entry.downloadId && entry.exists !== false ? `<button type="button" class="btn btn-sm" data-modal-open="${entry.downloadId}">Open</button>` : ''}
+        <button type="button" class="btn btn-sm" data-modal-copy="${escapeHtml(entry.fullPath || entry.relativePath)}">Copy Path</button>
+      </div>
+    `;
+    container.appendChild(row);
+  }
 }
 
 function escapeHtml(s) {
@@ -118,6 +174,7 @@ async function refreshLibrary() {
   $('cnt-vid').textContent = String(stats.videoCount);
   $('cnt-star').textContent = String(stats.starredCount || 0);
   $('storage-summary').textContent = `${stats.totalCount} local item${stats.totalCount === 1 ? '' : 's'} • ${formatBytes(stats.totalBytes)} used on device`;
+  updateSaveLocationBadge();
 
   await refreshTagStrip();
 
@@ -179,6 +236,7 @@ async function refreshLibrary() {
       <div class="cap-body">
         <div class="cap-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
         <div class="cap-meta">${metaParts.join(' • ')}</div>
+        ${item.lastSavedPath ? `<div class="cap-saved-row"><span class="cap-saved-path" title="${escapeHtml(item.lastSavedPath)}">${escapeHtml(item.lastSavedPath)}</span><button type="button" class="cap-locate-btn" data-reveal-item="${item.id}">Locate</button></div>` : ''}
         ${tagsHtml ? `<div class="cap-tags">${tagsHtml}</div>` : ''}
         <div class="cap-actions">
           <button class="btn btn-primary btn-sm" data-open="${item.id}" data-type="${item.type}">Edit</button>
@@ -380,6 +438,41 @@ async function init() {
   });
 
   $('btn-open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
+  $('btn-lib-change-loc').addEventListener('click', () => chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' }));
+  $('btn-lib-open-folder').addEventListener('click', async () => {
+    const items = await listSavedDiskFiles(5);
+    const withDl = items.find((i) => i.downloadId);
+    if (withDl) await revealSavedFile({ downloadId: withDl.downloadId });
+    else await openDownloadsFolder();
+  });
+  $('btn-lib-disk-files').addEventListener('click', async () => {
+    await renderDiskFilesModal();
+    $('disk-files-modal').classList.remove('hidden');
+  });
+  $('btn-disk-close').addEventListener('click', () => $('disk-files-modal').classList.add('hidden'));
+  $('disk-files-modal').addEventListener('click', (e) => {
+    if (e.target === $('disk-files-modal')) $('disk-files-modal').classList.add('hidden');
+  });
+  $('btn-disk-open-folder').addEventListener('click', () => openDownloadsFolder());
+  $('btn-disk-change-loc').addEventListener('click', () => chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' }));
+  $('disk-modal-search').addEventListener('input', () => renderDiskFilesModal());
+  $('disk-modal-list').addEventListener('click', async (e) => {
+    const rev = e.target.closest('[data-modal-reveal]');
+    if (rev) {
+      await revealSavedFile({ downloadId: Number(rev.dataset.modalReveal) });
+      return;
+    }
+    const op = e.target.closest('[data-modal-open]');
+    if (op) {
+      await openSavedFile(Number(op.dataset.modalOpen));
+      return;
+    }
+    const cp = e.target.closest('[data-modal-copy]');
+    if (cp) {
+      await navigator.clipboard.writeText(cp.dataset.modalCopy || '');
+      showToast('Path copied to clipboard');
+    }
+  });
 
   $('btn-clear-all').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
@@ -409,12 +502,14 @@ async function init() {
     for (const id of selectedIds) {
       const item = await getCapture(id);
       if (item && item.blob) {
-        triggerDownload(item.blob, buildFilename(settings?.filenameTemplate, getFileExt(item), { title: item.title, url: item.url }));
-        count++;
-        await new Promise((r) => setTimeout(r, 150));
+        const res = await saveCaptureToDisk(item);
+        if (res?.canceled) break;
+        if (res?.ok) count++;
+        await new Promise((r) => setTimeout(r, 140));
       }
     }
-    showToast(`Downloaded ${count} file${count === 1 ? '' : 's'}!`);
+    showToast(`Saved ${count} file${count === 1 ? '' : 's'} locally!`);
+    refreshLibrary();
   });
   $('btn-batch-del').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
@@ -440,14 +535,26 @@ async function init() {
     const page = lightboxItem.type === 'video' ? 'video_editor/video_editor.html' : 'editor/editor.html';
     location.href = chrome.runtime.getURL(`${page}?id=${encodeURIComponent(lightboxItem.id)}`);
   });
-  $('lb-download').addEventListener('click', () => {
+  $('lb-download').addEventListener('click', async () => {
     if (!lightboxItem || !lightboxItem.blob) return;
-    triggerDownload(lightboxItem.blob, buildFilename(settings?.filenameTemplate, getFileExt(lightboxItem), { title: lightboxItem.title, url: lightboxItem.url }));
-    showToast('Downloaded locally!');
+    const res = await saveCaptureToDisk(lightboxItem);
+    if (res?.ok) {
+      showToast(`Saved to: ${res.fullPath || res.fileName}`);
+      refreshLibrary();
+    }
+  });
+  $('lb-save-as').addEventListener('click', async () => {
+    if (!lightboxItem || !lightboxItem.blob) return;
+    const res = await saveCaptureToDisk(lightboxItem, { forceAsk: true });
+    if (res?.ok) {
+      showToast(`Saved to: ${res.fullPath || res.fileName}`);
+      refreshLibrary();
+    }
   });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('lightbox-modal').classList.contains('hidden')) {
-      closeLightbox();
+    if (e.key === 'Escape') {
+      if (!$('lightbox-modal').classList.contains('hidden')) closeLightbox();
+      if (!$('disk-files-modal').classList.contains('hidden')) $('disk-files-modal').classList.add('hidden');
     }
   });
 
@@ -494,8 +601,25 @@ async function init() {
     if (dlBtn) {
       const item = await getCapture(dlBtn.dataset.dl);
       if (item && item.blob) {
-        triggerDownload(item.blob, buildFilename(settings?.filenameTemplate, getFileExt(item), { title: item.title, url: item.url }));
-        showToast('Downloaded locally!');
+        const res = await saveCaptureToDisk(item);
+        if (res?.ok) {
+          showToast(`Saved: ${res.fullPath || res.fileName}`);
+          refreshLibrary();
+        }
+      }
+      return;
+    }
+
+    const revBtn = e.target.closest('[data-reveal-item]');
+    if (revBtn) {
+      const item = await getCapture(revBtn.dataset.revealItem);
+      if (item?.lastDownloadId) {
+        await revealSavedFile({ downloadId: item.lastDownloadId });
+      } else if (item?.lastSavedPath) {
+        await navigator.clipboard.writeText(item.lastSavedPath).catch(() => {});
+        showToast(`Saved path copied: ${item.lastSavedPath}`);
+      } else {
+        await openDownloadsFolder();
       }
       return;
     }

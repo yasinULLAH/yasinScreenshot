@@ -12,6 +12,7 @@
  */
 import { getSettings, buildFilename, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
 import { putStaging, saveCapture, pruneOldStaging } from '../lib/storage.js';
+import { saveFileToDestination, revealSavedFile, openDownloadsFolder } from '../lib/save_location.js';
 
 const DEFAULT_RECORDING_STATE = {
   active: false,
@@ -204,16 +205,33 @@ async function ensureContentScript(tabId) {
   }
 }
 
-function notifyUser(title, message) {
+const notificationDownloadMap = new Map();
+
+chrome.notifications.onClicked.addListener((notifId) => {
+  const dlId = notificationDownloadMap.get(notifId);
+  if (dlId) {
+    notificationDownloadMap.delete(notifId);
+    revealSavedFile({ downloadId: dlId });
+  }
+});
+
+function notifyUser(title, message, meta = null) {
   try {
     chrome.notifications.create({
       type: 'basic',
       iconUrl: chrome.runtime.getURL('icons/icon128.png'),
       title,
       message
+    }, (notifId) => {
+      if (notifId && meta?.downloadId) {
+        notificationDownloadMap.set(notifId, meta.downloadId);
+        if (notificationDownloadMap.size > 40) {
+          const oldest = notificationDownloadMap.keys().next().value;
+          notificationDownloadMap.delete(oldest);
+        }
+      }
     });
   } catch {
-    // Ignore notification permission issues
   }
 }
 
@@ -433,7 +451,16 @@ async function captureVisiblePart(tab, opts = {}) {
       title: tab.title,
       url: tab.url
     });
-    await chrome.downloads.download({ url: converted.dataUrl, filename, saveAs: false });
+
+    const savedDest = await saveFileToDestination({
+      blob: converted.blob,
+      dataUrl: converted.dataUrl,
+      baseFilename: filename,
+      category: 'image',
+      settings,
+      title: tab.title || filename,
+      mimeType: converted.mime
+    });
 
     if (settings.autoSaveToLibrary && converted.blob) {
       await saveCapture({
@@ -444,12 +471,18 @@ async function captureVisiblePart(tab, opts = {}) {
         width: converted.width,
         height: converted.height,
         mimeType: converted.mime,
-        blob: converted.blob
+        blob: converted.blob,
+        lastSavedPath: savedDest.fullPath || '',
+        lastDownloadId: savedDest.downloadId ?? null,
+        lastSaveMethod: savedDest.method || '',
+        lastSavedAt: Date.now()
       });
     }
 
-    notifyUser('Screenshot Saved', `Saved ${filename} locally.`);
-    return { ok: true, downloaded: true, filename };
+    if (savedDest.ok) {
+      notifyUser('Screenshot Saved', `Saved to: ${savedDest.fullPath || savedDest.relativePath}`, { downloadId: savedDest.downloadId });
+    }
+    return { ok: true, downloaded: savedDest.ok, filename: savedDest.fullPath || filename, downloadId: savedDest.downloadId };
   }
 
   const stagingId = await putStaging({
@@ -950,12 +983,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case 'DOWNLOAD_DATA_URL': {
           const settings = await getSettings();
           const filename = msg.filename || buildFilename(settings.filenameTemplate, msg.ext || 'png', msg.meta || {});
-          const downloadId = await chrome.downloads.download({
-            url: msg.dataUrl,
-            filename,
-            saveAs: Boolean(msg.saveAs)
+          const res = await saveFileToDestination({
+            dataUrl: msg.dataUrl,
+            baseFilename: filename,
+            category: msg.category || 'image',
+            settings,
+            title: msg.meta?.title || filename,
+            forceAsk: Boolean(msg.saveAs)
           });
-          sendResponse({ ok: true, downloadId, filename });
+          sendResponse({ ok: res.ok, downloadId: res.downloadId, filename: res.fullPath || filename, fullPath: res.fullPath });
           break;
         }
         case 'OPEN_EDITOR_LOCAL_IMAGE': {
@@ -1095,6 +1131,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'OPEN_OPTIONS': {
           await chrome.runtime.openOptionsPage();
+          sendResponse({ ok: true });
+          break;
+        }
+        case 'OPEN_OPTIONS_STORAGE': {
+          await chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#storage-location') });
+          sendResponse({ ok: true });
+          break;
+        }
+        case 'REVEAL_DOWNLOAD': {
+          await revealSavedFile({ downloadId: msg.downloadId || null });
+          sendResponse({ ok: true });
+          break;
+        }
+        case 'OPEN_DEFAULT_DOWNLOADS': {
+          await openDownloadsFolder();
           sendResponse({ ok: true });
           break;
         }

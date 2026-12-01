@@ -422,8 +422,48 @@ html, body {
   gap: 8px;
 }
 
+.save-path-banner {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  max-width: 560px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 950;
+}
+
+.save-path-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.save-path-code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-surface-2);
+  padding: 5px 8px;
+  border-radius: 6px;
+  word-break: break-all;
+}
+
+.save-path-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 @media print {
-  .editor-topbar, .property-bar, .beautify-bar, .tool-dock, .toast, .empty-dropzone, .inline-text-editor, .modal-backdrop {
+  .editor-topbar, .property-bar, .beautify-bar, .tool-dock, .toast, .empty-dropzone, .inline-text-editor, .modal-backdrop, .save-path-banner {
     display: none !important;
   }
   .canvas-stage {

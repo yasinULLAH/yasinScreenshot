@@ -11,6 +11,7 @@
 import { getSettings, saveSettings, applyTheme, buildFilename, formatDateTime, BEAUTIFY_PRESETS, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
 import { takeStaging, getCapture, saveCapture } from '../lib/storage.js';
 import { canvasToPdfBlob } from '../lib/pdf_export.js';
+import { saveFileToDestination, revealSavedFile, describeSaveLocation } from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('main-canvas');
@@ -1468,18 +1469,21 @@ function renderCleanCanvas(exportScale = 1) {
   return out;
 }
 
-function triggerBlobDownload(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 3000);
+let lastExportInfo = null;
+
+function showSaveBanner(result) {
+  if (!result || !result.ok) return;
+  lastExportInfo = result;
+  const label = result.method === 'custom_folder'
+    ? 'Saved to Custom PC Folder:'
+    : (result.method === 'save_as' ? 'Saved via Save As:' : 'Saved locally:');
+  $('save-path-label').textContent = label;
+  $('save-path-value').textContent = result.fullPath || result.relativePath || result.fileName;
+  $('btn-banner-reveal').classList.toggle('hidden', !result.downloadId);
+  $('save-path-banner').classList.remove('hidden');
 }
 
-async function exportImage(format) {
+async function exportImage(format, { forceAsk = false } = {}) {
   if (baseCanvas.width === 0) return;
   const preset = getActiveQualityPreset();
   const out = renderCleanCanvas(preset.scale);
@@ -1491,8 +1495,21 @@ async function exportImage(format) {
   if (format === 'pdf') {
     const blob = canvasToPdfBlob(out, { mode: settings?.pdfMode || 'auto', quality });
     const filename = buildFilename(settings?.filenameTemplate, 'pdf', { title, url: captureMeta.url });
-    triggerBlobDownload(blob, filename);
-    showToast(`Downloaded ${filename}`);
+    const res = await saveFileToDestination({
+      blob,
+      baseFilename: filename,
+      category: 'pdf',
+      settings,
+      captureId: captureMeta.id || null,
+      title,
+      mimeType: 'application/pdf',
+      forceAsk
+    });
+    if (res.canceled) return;
+    if (res.ok) {
+      showSaveBanner(res);
+      showToast(`Saved ${res.fileName}`);
+    }
     return;
   }
 
@@ -1510,11 +1527,24 @@ async function exportImage(format) {
     eCtx.drawImage(out, 0, 0);
   }
 
-  exportCanvas.toBlob((blob) => {
+  exportCanvas.toBlob(async (blob) => {
     if (!blob) return;
     const filename = buildFilename(settings?.filenameTemplate, ext, { title, url: captureMeta.url });
-    triggerBlobDownload(blob, filename);
-    showToast(`Downloaded ${filename} (${preset.label})`);
+    const res = await saveFileToDestination({
+      blob,
+      baseFilename: filename,
+      category: 'image',
+      settings,
+      captureId: captureMeta.id || null,
+      title,
+      mimeType: mime,
+      forceAsk
+    });
+    if (res.canceled) return;
+    if (res.ok) {
+      showSaveBanner(res);
+      showToast(`Saved ${res.fileName} (${preset.label})`);
+    }
   }, mime, quality);
 }
 
@@ -1804,6 +1834,31 @@ function bindUI() {
   $('btn-dl-jpg').addEventListener('click', () => exportImage('jpg'));
   $('btn-dl-webp').addEventListener('click', () => exportImage('webp'));
   $('btn-dl-pdf').addEventListener('click', () => exportImage('pdf'));
+  $('btn-save-as').addEventListener('click', () => {
+    const fmt = settings?.imageFormat === 'jpeg' ? 'jpg' : (settings?.imageFormat || 'png');
+    exportImage(fmt, { forceAsk: true });
+  });
+  $('btn-save-folder').addEventListener('click', () => {
+    chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' });
+  });
+  $('btn-banner-reveal').addEventListener('click', () => {
+    if (lastExportInfo?.downloadId) {
+      revealSavedFile({ downloadId: lastExportInfo.downloadId });
+    }
+  });
+  $('btn-banner-copy-path').addEventListener('click', async () => {
+    const p = lastExportInfo?.fullPath || lastExportInfo?.relativePath || '';
+    if (p) {
+      await navigator.clipboard.writeText(p);
+      showToast('Saved path copied to clipboard');
+    }
+  });
+  $('btn-banner-change-loc').addEventListener('click', () => {
+    chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' });
+  });
+  $('btn-banner-close').addEventListener('click', () => {
+    $('save-path-banner').classList.add('hidden');
+  });
   $('btn-print').addEventListener('click', () => window.print());
   $('btn-save-lib').addEventListener('click', () => saveToLibrary(false));
   $('btn-open-lib').addEventListener('click', () => {
@@ -1949,6 +2004,8 @@ async function init() {
   beautifyFrame = settings.beautifyWindowFrame !== false;
   bannerEnabled = Boolean(settings.addTimestampUrl);
   $('export-quality-preset').value = settings.imageQualityPreset || 'normal';
+  const locDesc = describeSaveLocation(settings);
+  $('btn-save-folder').title = `Save Location: ${locDesc.detail} (click to view/change)`;
   $('btn-stamp-banner').classList.toggle('btn-primary', bannerEnabled);
   bindUI();
   syncBeautifyUI();

@@ -273,7 +273,17 @@
       <div class="local-note">Records silently in background • Zero extra tabs • Saved locally</div>
     </main>
 
-    <!-- Footer Bar -->
+    <div class="save-loc-strip">
+      <div class="save-loc-info" id="popup-save-loc-wrap" title="">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span id="popup-save-loc-text" class="save-loc-text">Downloads/YasinScreenshot</span>
+      </div>
+      <div class="save-loc-actions">
+        <button id="btn-popup-open-folder" class="save-loc-btn" type="button" title="Open Save Folder / Latest Saved File">Open Folder</button>
+        <button id="btn-popup-change-loc" class="save-loc-btn accent" type="button" title="Change Save Location &amp; View Saved Files">Change</button>
+      </div>
+    </div>
+
     <footer class="popup-footer">
       <button id="footer-library" class="footer-link">My Local Library (<span id="lib-count">0</span>)</button>
       <button id="footer-shortcuts" class="footer-link">Shortcuts</button>

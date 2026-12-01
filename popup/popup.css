@@ -456,3 +456,63 @@ body {
 .footer-link:hover {
   text-decoration: underline;
 }
+
+.save-loc-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px;
+  background: var(--bg-surface-2);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.save-loc-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.save-loc-info svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.save-loc-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.save-loc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.save-loc-btn {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.save-loc-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.save-loc-btn.accent {
+  color: var(--accent);
+  border-color: var(--accent);
+}

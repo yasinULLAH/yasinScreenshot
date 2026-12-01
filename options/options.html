@@ -366,10 +366,80 @@
         <button id="btn-customize-shortcuts" class="btn btn-primary" style="align-self:flex-start;">Customize in Chrome Shortcuts</button>
       </section>
 
-      <!-- Local Data & Backup -->
+      <section class="card card-wide" id="storage-location">
+        <h2>Save Location &amp; Local Files Explorer</h2>
+
+        <div class="setting-row">
+          <div>
+            <strong>Where Local Exports Are Saved</strong>
+            <p>Choose between a subfolder in Chrome Downloads, asking every time, or linking any folder on your PC.</p>
+          </div>
+          <select id="opt-save-mode">
+            <option value="downloads">Chrome Downloads Subfolder (Default)</option>
+            <option value="ask">Ask Every Time (Save As Dialog)</option>
+            <option value="custom_folder">Custom PC Folder (Any Drive/Path)</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Downloads Subfolder</strong>
+            <p>Relative folder inside your browser Downloads folder (leave empty for Downloads root).</p>
+          </div>
+          <input type="text" id="opt-dl-subfolder" class="text-input" value="YasinScreenshot" placeholder="e.g. YasinScreenshot or Work/Captures">
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Folder Organization</strong>
+            <p>Automatically group screenshots and recordings into tidy subfolders.</p>
+          </div>
+          <select id="opt-folder-org">
+            <option value="none">Flat (Single Folder)</option>
+            <option value="type">By Type (Screenshots / Recordings)</option>
+            <option value="date">By Date (YYYY-MM-DD)</option>
+            <option value="type-date">By Type &amp; Date</option>
+          </select>
+        </div>
+
+        <div class="preview-pill">Save Path Preview: <code id="save-path-preview">Downloads/YasinScreenshot/Screenshots/yasin-screenshot.png</code></div>
+
+        <div class="custom-folder-box" id="custom-folder-box">
+          <div class="custom-folder-meta">
+            <strong>Custom Local PC Folder</strong>
+            <div class="custom-folder-status-row">
+              <span id="custom-folder-name" class="folder-name-label">No custom folder linked</span>
+              <span id="custom-folder-badge" class="status-badge neutral">Not Linked</span>
+            </div>
+            <p class="muted-note">Used when saving from Editor, Video Editor, and Local Library (quick-saves from background use Downloads Subfolder).</p>
+          </div>
+          <div class="custom-folder-actions">
+            <button id="btn-pick-custom-folder" type="button" class="btn btn-primary btn-sm">Choose PC Folder…</button>
+            <button id="btn-verify-custom-folder" type="button" class="btn btn-sm hidden">Grant Access</button>
+            <button id="btn-clear-custom-folder" type="button" class="btn btn-ghost btn-sm hidden">Unlink</button>
+          </div>
+        </div>
+
+        <div class="folder-toolbar">
+          <button id="btn-open-dl-folder" type="button" class="btn btn-sm">Open Downloads Folder</button>
+          <button id="btn-reveal-latest-file" type="button" class="btn btn-sm">Reveal Latest File</button>
+          <button id="btn-refresh-disk-files" type="button" class="btn btn-sm">Refresh Saved Files</button>
+          <button id="btn-clear-export-log" type="button" class="btn btn-ghost btn-sm">Clear Log</button>
+        </div>
+
+        <div class="saved-files-section">
+          <div class="saved-files-header">
+            <strong>Recently Saved Local Files (<span id="saved-files-count">0</span>)</strong>
+            <input type="search" id="saved-files-search" class="text-input compact-search" placeholder="Filter saved paths or filenames…">
+          </div>
+          <div id="saved-files-list" class="saved-files-list"></div>
+        </div>
+      </section>
+
       <section class="card">
-        <h2>Local Storage &amp; Settings Backup</h2>
+        <h2>Local App Storage &amp; Settings Backup</h2>
         <div id="storage-info" class="preview-pill">Calculating local storage…</div>
+        <div id="storage-breakdown" class="storage-breakdown"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
           <button id="btn-export-settings" class="btn">Export Settings JSON</button>
           <button id="btn-import-settings" class="btn">Import Settings JSON</button>

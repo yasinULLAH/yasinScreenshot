@@ -10,6 +10,7 @@
 import { getSettings, applyTheme, formatDuration, formatBytes, buildFilename, showConfirmDialog } from '../lib/settings.js';
 import { getCapture, updateCaptureMeta, saveCapture, deleteCapture, putStaging } from '../lib/storage.js';
 import { encodeGifBlob } from '../lib/gif_export.js';
+import { saveFileToDestination, describeSaveLocation, revealSavedFile, openDownloadsFolder } from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
 const videoEl = $('video-player');
@@ -53,15 +54,18 @@ function showToast(msg) {
   showToast._t = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
-function triggerDownload(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 3000);
+let lastSavedResult = null;
+
+function updateSaveLocationDisplay(result = null) {
+  const desc = describeSaveLocation(settings);
+  $('ved-save-loc-pill').textContent = desc.detail;
+  const savedPath = result?.fullPath || record?.lastSavedPath || '';
+  if (savedPath) {
+    $('ved-last-saved-path').textContent = savedPath;
+    $('ved-last-saved-wrap').classList.remove('hidden');
+    $('btn-ved-copy-path').classList.remove('hidden');
+  }
+  if (result) lastSavedResult = result;
 }
 
 function updateVisualTimeline() {
@@ -192,7 +196,7 @@ async function exportAnimatedGif(startSec, endSec, overlayText, overlayPos, addT
   const filename = buildFilename(settings?.filenameTemplate, 'gif', { title });
 
   const thumbUrl = canvas.toDataURL('image/jpeg', 0.78);
-  await saveCapture({
+  const savedGif = await saveCapture({
     type: 'image',
     title,
     url: 'Exported Animated GIF',
@@ -205,8 +209,19 @@ async function exportAnimatedGif(startSec, endSec, overlayText, overlayPos, addT
   });
 
   $('export-progress-fill').style.width = '100%';
-  triggerDownload(gifBlob, filename);
-  showToast(`Exported animated GIF: ${filename}`);
+  const dlRes = await saveFileToDestination({
+    blob: gifBlob,
+    baseFilename: filename,
+    category: 'gif',
+    settings,
+    captureId: savedGif?.id || null,
+    title,
+    mimeType: 'image/gif'
+  });
+  if (dlRes.ok) {
+    updateSaveLocationDisplay(dlRes);
+    showToast(`Exported animated GIF: ${dlRes.fileName}`);
+  }
 }
 
 async function exportTrimmedClip() {
@@ -316,7 +331,7 @@ async function exportTrimmedClip() {
     const title = ($('video-title').value.trim() || record.title) + ' (Trimmed)';
     const filename = buildFilename(settings?.filenameTemplate, ext, { title });
 
-    await saveCapture({
+    const savedTrim = await saveCapture({
       type: 'video',
       title,
       url: 'Trimmed Local Video',
@@ -329,8 +344,19 @@ async function exportTrimmedClip() {
       thumbnailDataUrl: record.thumbnailDataUrl || ''
     });
 
-    triggerDownload(outBlob, filename);
-    showToast(`Exported & saved ${filename}!`);
+    const dlRes = await saveFileToDestination({
+      blob: outBlob,
+      baseFilename: filename,
+      category: 'video',
+      settings,
+      captureId: savedTrim?.id || null,
+      title,
+      mimeType
+    });
+    if (dlRes.ok) {
+      updateSaveLocationDisplay(dlRes);
+      showToast(`Exported & saved ${dlRes.fileName}!`);
+    }
   } catch (err) {
     if (rafId) cancelAnimationFrame(rafId);
     showToast('Export failed: ' + (err.message || err));
@@ -391,6 +417,8 @@ async function init() {
     showToast('Video not found in local library.');
     return;
   }
+
+  updateSaveLocationDisplay();
 
   $('video-title').value = record.title || 'Screen Recording';
   videoUrl = URL.createObjectURL(record.blob);
@@ -496,11 +524,65 @@ async function init() {
   $('btn-export-trimmed').addEventListener('click', exportTrimmedClip);
   $('btn-grab-frame').addEventListener('click', grabCurrentFrame);
 
-  $('btn-dl-original').addEventListener('click', () => {
+  $('btn-dl-original').addEventListener('click', async () => {
     const ext = (record.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
-    const filename = buildFilename(settings?.filenameTemplate, ext, { title: $('video-title').value.trim() || record.title });
-    triggerDownload(record.blob, filename);
-    showToast(`Downloaded ${filename}`);
+    const title = $('video-title').value.trim() || record.title;
+    const filename = buildFilename(settings?.filenameTemplate, ext, { title });
+    const res = await saveFileToDestination({
+      blob: record.blob,
+      baseFilename: filename,
+      category: 'video',
+      settings,
+      captureId: record.id,
+      title,
+      mimeType: record.mimeType || ''
+    });
+    if (res.ok) {
+      record.lastSavedPath = res.fullPath;
+      record.lastDownloadId = res.downloadId;
+      updateSaveLocationDisplay(res);
+      showToast(`Saved ${res.fileName}`);
+    }
+  });
+
+  $('btn-save-as-original').addEventListener('click', async () => {
+    const ext = (record.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
+    const title = $('video-title').value.trim() || record.title;
+    const filename = buildFilename(settings?.filenameTemplate, ext, { title });
+    const res = await saveFileToDestination({
+      blob: record.blob,
+      baseFilename: filename,
+      category: 'video',
+      settings,
+      captureId: record.id,
+      title,
+      mimeType: record.mimeType || '',
+      forceAsk: true
+    });
+    if (res.ok) {
+      record.lastSavedPath = res.fullPath;
+      record.lastDownloadId = res.downloadId;
+      updateSaveLocationDisplay(res);
+      showToast(`Saved ${res.fileName}`);
+    }
+  });
+
+  $('btn-ved-show-folder').addEventListener('click', async () => {
+    const dlId = lastSavedResult?.downloadId || record?.lastDownloadId;
+    if (dlId) await revealSavedFile({ downloadId: dlId });
+    else await openDownloadsFolder();
+  });
+
+  $('btn-ved-copy-path').addEventListener('click', async () => {
+    const p = $('ved-last-saved-path').textContent.trim();
+    if (p) {
+      await navigator.clipboard.writeText(p);
+      showToast('Path copied to clipboard');
+    }
+  });
+
+  $('btn-ved-change-loc').addEventListener('click', () => {
+    chrome.runtime.sendMessage({ action: 'OPEN_OPTIONS_STORAGE' });
   });
 
   $('btn-open-library').addEventListener('click', () => {

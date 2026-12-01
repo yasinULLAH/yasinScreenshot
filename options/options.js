@@ -8,10 +8,23 @@ import {
   applyTheme,
   buildFilename,
   formatBytes,
+  formatDateTime,
   showConfirmDialog,
   IMAGE_QUALITY_PRESETS
 } from '../lib/settings.js';
-import { getStorageStats, clearAllCaptures } from '../lib/storage.js';
+import { getStorageStats, clearAllCaptures, deleteExportEntry, clearExportHistory } from '../lib/storage.js';
+import {
+  resolveRelativePath,
+  sanitizeSubfolder,
+  getCustomFolderStatus,
+  pickCustomFolder,
+  verifyCustomFolderPermission,
+  clearCustomFolder,
+  listSavedDiskFiles,
+  revealSavedFile,
+  openSavedFile,
+  openDownloadsFolder
+} from '../lib/save_location.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,10 +38,112 @@ function showToast(msg) {
 
 function updateFilenamePreview(s) {
   const ext = s.imageFormat === 'jpeg' ? 'jpg' : (s.imageFormat || 'png');
-  $('filename-preview').textContent = buildFilename(s.filenameTemplate, ext, {
+  const sample = buildFilename(s.filenameTemplate, ext, {
     title: 'Example Page',
     url: 'https://example.com/demo'
   });
+  $('filename-preview').textContent = sample;
+  if ($('save-path-preview')) {
+    const mode = s.saveMode || 'downloads';
+    if (mode === 'custom_folder' && s.customFolderName) {
+      const org = s.folderOrganization || 'type';
+      const rel = resolveRelativePath({ ...s, downloadSubfolder: '' }, sample, 'image');
+      $('save-path-preview').textContent = `${s.customFolderName}/${rel}`;
+    } else if (mode === 'ask') {
+      $('save-path-preview').textContent = `[Ask Every Time] → ${resolveRelativePath(s, sample, 'image')}`;
+    } else {
+      $('save-path-preview').textContent = `Downloads/${resolveRelativePath(s, sample, 'image')}`;
+    }
+  }
+}
+
+async function refreshCustomFolderUI(s) {
+  const status = await getCustomFolderStatus();
+  const nameEl = $('custom-folder-name');
+  const badgeEl = $('custom-folder-badge');
+  const verifyBtn = $('btn-verify-custom-folder');
+  const clearBtn = $('btn-clear-custom-folder');
+
+  if (!status.linked) {
+    nameEl.textContent = s?.customFolderName ? `${s.customFolderName} (Disconnected)` : 'No custom folder linked';
+    badgeEl.textContent = 'Not Linked';
+    badgeEl.className = 'status-badge neutral';
+    verifyBtn.classList.add('hidden');
+    clearBtn.classList.add('hidden');
+    return;
+  }
+
+  nameEl.textContent = status.name;
+  clearBtn.classList.remove('hidden');
+  if (status.permission === 'granted') {
+    badgeEl.textContent = 'Linked & Ready';
+    badgeEl.className = 'status-badge ok';
+    verifyBtn.classList.add('hidden');
+  } else {
+    badgeEl.textContent = 'Access Prompt Needed';
+    badgeEl.className = 'status-badge warn';
+    verifyBtn.classList.remove('hidden');
+  }
+}
+
+function escapeHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function refreshSavedFilesList() {
+  const listEl = $('saved-files-list');
+  const countEl = $('saved-files-count');
+  const query = ($('saved-files-search')?.value || '').trim().toLowerCase();
+  const all = await listSavedDiskFiles(80);
+  const filtered = query
+    ? all.filter((f) =>
+      (f.fileName || '').toLowerCase().includes(query) ||
+      (f.fullPath || '').toLowerCase().includes(query) ||
+      (f.title || '').toLowerCase().includes(query)
+    )
+    : all;
+
+  countEl.textContent = String(filtered.length);
+  listEl.innerHTML = '';
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = '<div class="muted-note">No saved local files recorded yet. Export any screenshot, recording, GIF, or PDF to inspect its exact path here.</div>';
+    return;
+  }
+
+  for (const item of filtered) {
+    const row = document.createElement('div');
+    row.className = 'saved-file-row';
+    const methodLabel = item.saveMethod === 'custom_folder'
+      ? 'PC Folder'
+      : (item.saveMethod === 'save_as' ? 'Save As' : 'Downloads');
+    const existsBadge = item.exists === false
+      ? '<span class="status-badge warn">Moved / Removed</span>'
+      : '<span class="status-badge ok">Saved</span>';
+
+    row.innerHTML = `
+      <div class="saved-file-info">
+        <div class="saved-file-top">
+          <span class="saved-file-name">${escapeHtml(item.fileName || item.title)}</span>
+          <span class="status-badge neutral">${escapeHtml(methodLabel)}</span>
+          ${existsBadge}
+        </div>
+        <div class="saved-file-path">${escapeHtml(item.fullPath || item.relativePath)}</div>
+        <div class="saved-file-meta">${escapeHtml((item.mediaType || 'file').toUpperCase())} • ${formatBytes(item.size || 0)} • ${formatDateTime(item.savedAt || Date.now(), 'YYYY-MM-DD HH:mm:ss')}</div>
+      </div>
+      <div class="saved-file-actions">
+        ${item.downloadId ? `<button type="button" class="btn btn-sm" data-reveal-dl="${item.downloadId}">Show in Folder</button>` : ''}
+        ${item.downloadId && item.exists !== false ? `<button type="button" class="btn btn-sm" data-open-dl="${item.downloadId}">Open</button>` : ''}
+        <button type="button" class="btn btn-sm" data-copy-path="${escapeHtml(item.fullPath || item.relativePath)}">Copy Path</button>
+        ${item.id && !String(item.id).startsWith('dl_') ? `<button type="button" class="btn btn-ghost btn-sm" data-del-log="${escapeHtml(item.id)}">✕</button>` : ''}
+      </div>
+    `;
+    listEl.appendChild(row);
+  }
 }
 
 function populateForm(s) {
@@ -55,6 +170,10 @@ function populateForm(s) {
   $('opt-timestamp-url').checked = Boolean(s.addTimestampUrl);
   $('opt-datetime-fmt').value = s.dateTimeFormat;
   $('opt-filename-tpl').value = s.filenameTemplate;
+
+  $('opt-save-mode').value = s.saveMode || 'downloads';
+  $('opt-dl-subfolder').value = s.downloadSubfolder ?? 'YasinScreenshot';
+  $('opt-folder-org').value = s.folderOrganization || 'type';
 
   $('opt-rec-mode').value = s.recordMode || 'desktop';
   $('opt-rec-tab-scope').value = s.recordTabScope || 'tab-only';
@@ -88,6 +207,9 @@ async function refreshStorageInfo() {
     // Ignore estimate failure
   }
   $('storage-info').textContent = `${stats.imageCount} screenshots • ${stats.videoCount} videos • ${formatBytes(stats.totalBytes)} used locally${quotaNote}`;
+  if ($('storage-breakdown')) {
+    $('storage-breakdown').textContent = `Screenshots: ${formatBytes(stats.imageBytes || 0)}  |  Recordings: ${formatBytes(stats.videoBytes || 0)}`;
+  }
 }
 
 async function init() {
@@ -95,6 +217,12 @@ async function init() {
   applyTheme(settings.theme);
   populateForm(settings);
   await refreshStorageInfo();
+  await refreshCustomFolderUI(settings);
+  await refreshSavedFilesList();
+
+  if (location.hash === '#storage-location') {
+    setTimeout(() => $('storage-location')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+  }
 
   const bind = (id, key, transform = (v) => v, onAfter = null) => {
     const el = $(id);
@@ -134,6 +262,92 @@ async function init() {
   bind('opt-timestamp-url', 'addTimestampUrl');
   bind('opt-datetime-fmt', 'dateTimeFormat');
   bind('opt-filename-tpl', 'filenameTemplate', (v) => v, (_v, s) => updateFilenamePreview(s));
+
+  bind('opt-save-mode', 'saveMode', (v) => v, (_v, s) => updateFilenamePreview(s));
+  bind('opt-dl-subfolder', 'downloadSubfolder', (v) => sanitizeSubfolder(v), (_v, s) => updateFilenamePreview(s));
+  bind('opt-folder-org', 'folderOrganization', (v) => v, (_v, s) => updateFilenamePreview(s));
+
+  $('btn-pick-custom-folder').addEventListener('click', async () => {
+    try {
+      const res = await pickCustomFolder();
+      settings = await getSettings();
+      populateForm(settings);
+      await refreshCustomFolderUI(settings);
+      showToast(`Linked folder: ${res.name}`);
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        showToast(err?.message || 'Could not select folder');
+      }
+    }
+  });
+
+  $('btn-verify-custom-folder').addEventListener('click', async () => {
+    const check = await verifyCustomFolderPermission(true);
+    await refreshCustomFolderUI(settings);
+    showToast(check.ok ? `Folder access granted (${check.name})` : 'Folder permission denied');
+  });
+
+  $('btn-clear-custom-folder').addEventListener('click', async () => {
+    await clearCustomFolder();
+    settings = await getSettings();
+    populateForm(settings);
+    await refreshCustomFolderUI(settings);
+    showToast('Custom folder unlinked');
+  });
+
+  $('btn-open-dl-folder').addEventListener('click', async () => {
+    await openDownloadsFolder();
+  });
+
+  $('btn-reveal-latest-file').addEventListener('click', async () => {
+    const items = await listSavedDiskFiles(10);
+    const latestDl = items.find((i) => i.downloadId);
+    if (latestDl) {
+      await revealSavedFile({ downloadId: latestDl.downloadId });
+    } else {
+      await openDownloadsFolder();
+    }
+  });
+
+  $('btn-refresh-disk-files').addEventListener('click', () => refreshSavedFilesList());
+  $('saved-files-search').addEventListener('input', () => refreshSavedFilesList());
+
+  $('btn-clear-export-log').addEventListener('click', async () => {
+    const ok = await showConfirmDialog({
+      title: 'Clear Saved File Log',
+      message: 'Remove the local saved file history entries? Your actual files on disk will not be deleted.',
+      confirmText: 'Clear Log',
+      danger: false
+    });
+    if (!ok) return;
+    await clearExportHistory();
+    await refreshSavedFilesList();
+    showToast('Saved file log cleared');
+  });
+
+  $('saved-files-list').addEventListener('click', async (e) => {
+    const revealBtn = e.target.closest('[data-reveal-dl]');
+    if (revealBtn) {
+      await revealSavedFile({ downloadId: Number(revealBtn.dataset.revealDl) });
+      return;
+    }
+    const openBtn = e.target.closest('[data-open-dl]');
+    if (openBtn) {
+      await openSavedFile(Number(openBtn.dataset.openDl));
+      return;
+    }
+    const copyBtn = e.target.closest('[data-copy-path]');
+    if (copyBtn) {
+      await navigator.clipboard.writeText(copyBtn.dataset.copyPath || '');
+      showToast('Path copied to clipboard');
+      return;
+    }
+    const delBtn = e.target.closest('[data-del-log]');
+    if (delBtn) {
+      await deleteExportEntry(delBtn.dataset.delLog);
+      await refreshSavedFilesList();
+    }
+  });
 
   bind('opt-rec-mode', 'recordMode');
   bind('opt-rec-tab-scope', 'recordTabScope');

@@ -300,3 +300,37 @@
     grid-template-columns: 1fr;
   }
 }
+
+.save-loc-pill {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.last-saved-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.save-path-code {
+  background: var(--bg-page);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.save-card-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

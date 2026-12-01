@@ -18,6 +18,7 @@
       <div class="header-right">
         <button id="btn-grab-frame" class="btn" title="Capture current video frame into Screenshot Editor">Grab Frame</button>
         <button id="btn-dl-original" class="btn btn-primary">Download Original</button>
+        <button id="btn-save-as-original" class="btn" title="Choose exact save path for this video">Save As…</button>
         <button id="btn-open-library" class="btn">My Local Library</button>
         <button id="btn-delete" class="btn btn-soft-danger">Delete</button>
       </div>
@@ -133,6 +134,20 @@
           <div id="export-progress-wrap" class="progress-wrap hidden">
             <div class="progress-bar"><div id="export-progress-fill" class="progress-fill"></div></div>
             <span id="export-progress-text">Processing locally… 0%</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Local Save Location</h3>
+          <div id="ved-save-loc-pill" class="save-loc-pill">Downloads/YasinScreenshot/Recordings</div>
+          <div id="ved-last-saved-wrap" class="last-saved-wrap hidden">
+            <span class="field-label">Last Saved File Path:</span>
+            <code id="ved-last-saved-path" class="save-path-code"></code>
+          </div>
+          <div class="save-card-actions">
+            <button id="btn-ved-show-folder" type="button" class="btn btn-sm">Open Folder</button>
+            <button id="btn-ved-copy-path" type="button" class="btn btn-sm hidden">Copy Path</button>
+            <button id="btn-ved-change-loc" type="button" class="btn btn-sm">Change Location</button>
           </div>
         </div>
       </aside>

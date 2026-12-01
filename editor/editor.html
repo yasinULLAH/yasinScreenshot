@@ -53,6 +53,8 @@
           <button id="btn-dl-webp" class="btn btn-sm" title="Download WebP">WebP</button>
           <button id="btn-dl-pdf" class="btn btn-sm" title="Download PDF">PDF</button>
         </div>
+        <button id="btn-save-as" class="btn btn-sm" title="Choose exact save path on disk (Save As)">Save As…</button>
+        <button id="btn-save-folder" class="btn btn-ghost btn-sm" title="View or change save folder">Folder</button>
         <button id="btn-print" class="btn btn-icon" title="Print Screenshot">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
         </button>
@@ -305,6 +307,19 @@
         <button id="btn-resize-cancel" class="btn">Cancel</button>
         <button id="btn-resize-apply" class="btn btn-primary">Apply Resize</button>
       </div>
+    </div>
+  </div>
+
+  <div id="save-path-banner" class="save-path-banner hidden">
+    <div class="save-path-info">
+      <strong id="save-path-label">Saved locally:</strong>
+      <code id="save-path-value" class="save-path-code"></code>
+    </div>
+    <div class="save-path-actions">
+      <button id="btn-banner-reveal" type="button" class="btn btn-sm btn-primary">Show in Folder</button>
+      <button id="btn-banner-copy-path" type="button" class="btn btn-sm">Copy Path</button>
+      <button id="btn-banner-change-loc" type="button" class="btn btn-sm">Change Folder</button>
+      <button id="btn-banner-close" type="button" class="btn btn-ghost btn-sm" title="Dismiss">✕</button>
     </div>
   </div>
 

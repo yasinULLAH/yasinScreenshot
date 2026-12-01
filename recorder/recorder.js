@@ -109,18 +109,30 @@ async function populateDevices() {
   }
 }
 
-function pickBestMimeType(preferredFormat) {
-  const mp4Candidates = [
+function pickBestMimeType(preferredFormat, hasAudio = true) {
+  const mp4AudioCandidates = [
     'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
     'video/mp4;codecs=h264,aac',
     'video/mp4'
   ];
-  const webmCandidates = [
+  const mp4VideoCandidates = [
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4;codecs=h264',
+    'video/mp4'
+  ];
+  const webmAudioCandidates = [
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
     'video/webm'
   ];
-  const order = preferredFormat === 'mp4' ? [...mp4Candidates, ...webmCandidates] : [...webmCandidates, ...mp4Candidates];
+  const webmVideoCandidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm'
+  ];
+  const mp4List = hasAudio ? mp4AudioCandidates : mp4VideoCandidates;
+  const webmList = hasAudio ? webmAudioCandidates : webmVideoCandidates;
+  const order = preferredFormat === 'mp4' ? [...mp4List, ...webmList] : [...webmList, ...mp4List];
   for (const mime of order) {
     if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mime)) {
       return mime;
@@ -496,7 +508,19 @@ async function startRecording() {
     }
 
     const finalStream = new MediaStream(combinedTracks);
-    const mimeType = pickBestMimeType(format);
+    const hasAudio = combinedTracks.some((t) => t.kind === 'audio');
+    const bestMime = pickBestMimeType(format, hasAudio);
+    const recorderAttempts = [
+      { mimeType: bestMime, videoBitsPerSecond: resPreset.bitrate },
+      { mimeType: bestMime }
+    ];
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('video/webm;codecs=vp8')) {
+      recorderAttempts.push({ mimeType: 'video/webm;codecs=vp8' });
+    }
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('video/webm')) {
+      recorderAttempts.push({ mimeType: 'video/webm' });
+    }
+    recorderAttempts.push({});
 
     recordedChunks = [];
     totalRecordedBytes = 0;
@@ -504,51 +528,74 @@ async function startRecording() {
     isMuted = false;
     $('btn-mute').textContent = 'Mute Mic';
 
-    mediaRecorder = new MediaRecorder(finalStream, {
-      mimeType,
-      videoBitsPerSecond: resPreset.bitrate
-    });
+    let activeMime = bestMime;
+    let startedRecorder = null;
+    let lastRecErr = null;
+    for (const opts of recorderAttempts) {
+      let candidate = null;
+      try {
+        candidate = Object.keys(opts).length > 0 ? new MediaRecorder(finalStream, opts) : new MediaRecorder(finalStream);
+        activeMime = candidate.mimeType || opts.mimeType || bestMime || 'video/webm';
 
-    mediaRecorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) {
-        recordedChunks.push(e.data);
-        totalRecordedBytes += e.data.size;
-        $('rec-size-badge').textContent = formatBytes(totalRecordedBytes);
+        candidate.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            recordedChunks.push(e.data);
+            totalRecordedBytes += e.data.size;
+            $('rec-size-badge').textContent = formatBytes(totalRecordedBytes);
+          }
+        };
+
+        candidate.onerror = (ev) => {
+          cleanupStreams(true);
+          resetUI();
+          showToast('Recording error: ' + (ev?.error?.message || 'Error starting recording'));
+        };
+
+        candidate.onstop = async () => {
+          if (isPaused && pauseStartedAt > 0) {
+            pausedDuration += Date.now() - pauseStartedAt;
+          }
+          const durationSec = Math.max(1, Math.round((Date.now() - startTime - pausedDuration) / 1000));
+          const thumbDataUrl = previewCanvas.toDataURL('image/jpeg', 0.74);
+          cleanupStreams(true);
+
+          if (discardFlag || recordedChunks.length === 0) {
+            showToast('Recording discarded.');
+            resetUI();
+            return;
+          }
+
+          const blob = new Blob(recordedChunks, { type: activeMime });
+          const saved = await saveCapture({
+            type: 'video',
+            title: `Screen Recording ${new Date().toLocaleTimeString()}`,
+            url: 'Local Recording',
+            createdAt: Date.now(),
+            width: previewCanvas.width,
+            height: previewCanvas.height,
+            duration: durationSec,
+            mimeType: activeMime,
+            blob,
+            thumbnailDataUrl: thumbDataUrl
+          });
+
+          location.href = chrome.runtime.getURL(`video_editor/video_editor.html?id=${encodeURIComponent(saved.id)}`);
+        };
+
+        candidate.start(1000);
+        startedRecorder = candidate;
+        break;
+      } catch (recErr) {
+        lastRecErr = recErr;
+        if (candidate && candidate.state !== 'inactive') {
+          try { candidate.stop(); } catch {}
+        }
       }
-    };
-
-    mediaRecorder.onstop = async () => {
-      if (isPaused && pauseStartedAt > 0) {
-        pausedDuration += Date.now() - pauseStartedAt;
-      }
-      const durationSec = Math.max(1, Math.round((Date.now() - startTime - pausedDuration) / 1000));
-      const thumbDataUrl = previewCanvas.toDataURL('image/jpeg', 0.74);
-      cleanupStreams(true);
-
-      if (discardFlag || recordedChunks.length === 0) {
-        showToast('Recording discarded.');
-        resetUI();
-        return;
-      }
-
-      const blob = new Blob(recordedChunks, { type: mimeType });
-      const saved = await saveCapture({
-        type: 'video',
-        title: `Screen Recording ${new Date().toLocaleTimeString()}`,
-        url: 'Local Recording',
-        createdAt: Date.now(),
-        width: previewCanvas.width,
-        height: previewCanvas.height,
-        duration: durationSec,
-        mimeType,
-        blob,
-        thumbnailDataUrl: thumbDataUrl
-      });
-
-      location.href = chrome.runtime.getURL(`video_editor/video_editor.html?id=${encodeURIComponent(saved.id)}`);
-    };
-
-    mediaRecorder.start(1000);
+    }
+    if (!startedRecorder) {
+      throw lastRecErr || new Error('Could not initialize MediaRecorder.');
+    }
+    mediaRecorder = startedRecorder;
     isRecording = true;
     isPaused = false;
     startTime = Date.now();

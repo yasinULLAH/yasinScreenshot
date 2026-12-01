@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <title>Yasin Screenshot — Screen Picker</title>
+  <link rel="stylesheet" href="../lib/theme.css">
+  <link rel="stylesheet" href="picker.css">
+</head>
+<body>
+  <main class="picker-wrap">
+    <div class="picker-head">
+      <img src="../icons/icon32.png" alt="" class="picker-icon">
+      <div>
+        <h1 class="picker-title">Select Screen or Window</h1>
+        <p class="picker-desc" id="picker-status">Opening Chrome's screen sharing picker…</p>
+      </div>
+    </div>
+    <div class="picker-actions">
+      <button type="button" id="btn-choose" class="btn btn-primary hidden">Choose Screen / Window</button>
+      <button type="button" id="btn-cancel" class="btn">Cancel</button>
+    </div>
+  </main>
+  <script type="module" src="picker.js"></script>
+</body>
+</html>

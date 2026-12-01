@@ -26,6 +26,7 @@ let screenVideo = null;
 let camVideo = null;
 
 let isRecording = false;
+let isPrepared = false;
 let isPaused = false;
 let isMuted = false;
 let discardFlag = false;
@@ -34,21 +35,39 @@ let pausedDuration = 0;
 let pauseStartedAt = 0;
 let activeMimeType = 'video/webm';
 let activeTitle = 'Screen Recording';
+let preparedHasAudio = false;
+let preparedFormat = 'webm';
+let preparedBitrate = 6_000_000;
+let preparedTracks = [];
+let pendingDesktopStream = null;
+let pendingDesktopVideo = null;
 
-function pickBestMimeType(preferredFormat) {
-  const mp4Candidates = [
+function pickBestMimeType(preferredFormat, hasAudio = true) {
+  const mp4AudioCandidates = [
     'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
     'video/mp4;codecs=h264,aac',
     'video/mp4'
   ];
-  const webmCandidates = [
+  const mp4VideoCandidates = [
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4;codecs=h264',
+    'video/mp4'
+  ];
+  const webmAudioCandidates = [
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
     'video/webm'
   ];
+  const webmVideoCandidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm'
+  ];
+  const mp4List = hasAudio ? mp4AudioCandidates : mp4VideoCandidates;
+  const webmList = hasAudio ? webmAudioCandidates : webmVideoCandidates;
   const order = preferredFormat === 'mp4'
-    ? [...mp4Candidates, ...webmCandidates]
-    : [...webmCandidates, ...mp4Candidates];
+    ? [...mp4List, ...webmList]
+    : [...webmList, ...mp4List];
   for (const mime of order) {
     if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mime)) {
       return mime;
@@ -63,11 +82,20 @@ function createHiddenVideo(stream) {
     v.muted = true;
     v.playsInline = true;
     v.srcObject = stream;
-    v.onloadedmetadata = () => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
       v.play().catch(() => {});
       resolve(v);
     };
-    v.onerror = (e) => reject(e);
+    v.onloadedmetadata = done;
+    v.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Failed to load captured video stream.'));
+    };
+    if (v.readyState >= 1) done();
   });
 }
 
@@ -95,10 +123,21 @@ function captureThumbnailFromVideoOrCanvas() {
   return '';
 }
 
+function cleanupPendingDesktop() {
+  if (pendingDesktopStream) {
+    pendingDesktopStream.getTracks().forEach((t) => t.stop());
+    pendingDesktopStream = null;
+  }
+  pendingDesktopVideo = null;
+}
+
 function cleanupAll() {
   isRecording = false;
+  isPrepared = false;
   isPaused = false;
   isMuted = false;
+  preparedHasAudio = false;
+  preparedTracks = [];
   if (compositeTimer) {
     clearInterval(compositeTimer);
     compositeTimer = null;
@@ -106,6 +145,7 @@ function cleanupAll() {
   [screenStream, camStream, micStream].forEach((s) => {
     if (s) s.getTracks().forEach((t) => t.stop());
   });
+  cleanupPendingDesktop();
   screenStream = null;
   camStream = null;
   micStream = null;
@@ -122,7 +162,7 @@ function cleanupAll() {
 async function acquireCapturedStream(sourceType, streamId, resPreset, fps, wantAudio) {
   const baseVideo = {
     mandatory: {
-      chromeMediaSource: sourceType, // 'tab' | 'desktop'
+      chromeMediaSource: sourceType,
       chromeMediaSourceId: streamId,
       maxWidth: resPreset.width,
       maxHeight: resPreset.height,
@@ -141,16 +181,15 @@ async function acquireCapturedStream(sourceType, streamId, resPreset, fps, wantA
   try {
     return await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: baseAudio });
   } catch (err) {
-    // If user didn't enable system/tab audio share in the picker, retry video-only cleanly
-    if (wantAudio) {
+    if (wantAudio && sourceType === 'tab') {
       return await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: false });
     }
     throw err;
   }
 }
 
-async function startOffscreenRecording(cfg) {
-  if (isRecording) {
+async function prepareOffscreenRecording(cfg) {
+  if (isRecording || isPrepared) {
     return { ok: false, error: 'A recording is already active.' };
   }
 
@@ -167,7 +206,6 @@ async function startOffscreenRecording(cfg) {
 
     activeTitle = cfg.title || `Screen Recording ${new Date().toLocaleTimeString()}`;
 
-    // 1. Acquire main capture stream
     if (mode === 'tab' || (mode === 'area' && cfg.sourceType === 'tab')) {
       screenStream = await acquireCapturedStream('tab', cfg.streamId, resPreset, fps, wantSysAudio);
       screenVideo = await createHiddenVideo(screenStream);
@@ -178,7 +216,11 @@ async function startOffscreenRecording(cfg) {
 
     if (screenStream && screenStream.getVideoTracks()[0]) {
       screenStream.getVideoTracks()[0].addEventListener('ended', () => {
-        if (isRecording) stopOffscreenRecording(false);
+        if (isRecording) {
+          stopOffscreenRecording(false);
+        } else if (isPrepared) {
+          cleanupAll();
+        }
       });
     }
 
@@ -314,12 +356,13 @@ async function startOffscreenRecording(cfg) {
       const cStream = compositorCanvas.captureStream(fps);
       cStream.getVideoTracks().forEach((t) => combinedTracks.push(t));
     } else {
-      // Zero-copy native video track pass-through
       const src = screenStream || camStream;
+      if (!src || src.getVideoTracks().length === 0) {
+        throw new Error('No video track available to record.');
+      }
       src.getVideoTracks().forEach((t) => combinedTracks.push(t));
     }
 
-    // 5. Mix Audio (System/Tab + Microphone) & Passthrough Tab Audio to speakers
     const hasSysTrack = screenStream && screenStream.getAudioTracks().length > 0;
     const hasMicTrack = micStream && micStream.getAudioTracks().length > 0;
 
@@ -333,7 +376,6 @@ async function startOffscreenRecording(cfg) {
       if (hasSysTrack) {
         const sysSrc = audioCtx.createMediaStreamSource(new MediaStream(screenStream.getAudioTracks()));
         sysSrc.connect(dest);
-        // Critical: tabCapture mutes the tab unless routed back to audioCtx.destination
         if (cfg.sourceType === 'tab' || mode === 'tab') {
           sysSrc.connect(audioCtx.destination);
         }
@@ -345,75 +387,143 @@ async function startOffscreenRecording(cfg) {
       dest.stream.getAudioTracks().forEach((t) => combinedTracks.push(t));
     }
 
-    const finalStream = new MediaStream(combinedTracks);
-    activeMimeType = pickBestMimeType(format);
-    recordedChunks = [];
-    discardFlag = false;
-    isPaused = false;
-    isMuted = false;
+    if (!combinedTracks.some((t) => t.kind === 'video')) {
+      throw new Error('No video track available to record.');
+    }
 
-    mediaRecorder = new MediaRecorder(finalStream, {
-      mimeType: activeMimeType,
-      videoBitsPerSecond: resPreset.bitrate
-    });
+    preparedTracks = combinedTracks;
+    preparedHasAudio = combinedTracks.some((t) => t.kind === 'audio');
+    preparedFormat = format;
+    preparedBitrate = resPreset.bitrate;
+    isPrepared = true;
 
-    mediaRecorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) {
-        recordedChunks.push(e.data);
-      }
-    };
-
-    mediaRecorder.onstop = async () => {
-      if (isPaused && pauseStartedAt > 0) {
-        pausedDuration += Date.now() - pauseStartedAt;
-      }
-      const durationSec = Math.max(1, Math.round((Date.now() - startTime - pausedDuration) / 1000));
-      const thumbDataUrl = captureThumbnailFromVideoOrCanvas();
-      const outW = compositorCanvas ? compositorCanvas.width : (screenVideo?.videoWidth || camVideo?.videoWidth || 1280);
-      const outH = compositorCanvas ? compositorCanvas.height : (screenVideo?.videoHeight || camVideo?.videoHeight || 720);
-      const wasDiscarded = discardFlag;
-      const chunksCopy = recordedChunks.slice();
-      recordedChunks = [];
-
-      cleanupAll();
-
-      if (wasDiscarded || chunksCopy.length === 0) {
-        chrome.runtime.sendMessage({ action: 'OFFSCREEN_RECORDING_ENDED', discarded: true });
-        return;
-      }
-
-      const blob = new Blob(chunksCopy, { type: activeMimeType });
-      const saved = await saveCapture({
-        type: 'video',
-        title: activeTitle,
-        url: 'Local Recording',
-        createdAt: Date.now(),
-        width: outW,
-        height: outH,
-        duration: durationSec,
-        mimeType: activeMimeType,
-        blob,
-        thumbnailDataUrl: thumbDataUrl
-      });
-
-      chrome.runtime.sendMessage({
-        action: 'OFFSCREEN_RECORDING_ENDED',
-        discarded: false,
-        captureId: saved.id
-      });
-    };
-
-    mediaRecorder.start(1000);
-    isRecording = true;
-    startTime = Date.now();
-    pausedDuration = 0;
-    pauseStartedAt = 0;
-
-    return { ok: true, startedAt: startTime, warnings };
+    return { ok: true, warnings };
   } catch (err) {
     cleanupAll();
     return { ok: false, error: err?.message || String(err) };
   }
+}
+
+function createAndStartMediaRecorder(finalStream, preferredFormat, hasAudio, bitrate) {
+  const bestMime = pickBestMimeType(preferredFormat, hasAudio);
+  const attempts = [
+    { mimeType: bestMime, videoBitsPerSecond: bitrate },
+    { mimeType: bestMime }
+  ];
+  if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('video/webm;codecs=vp8')) {
+    attempts.push({ mimeType: 'video/webm;codecs=vp8' });
+  }
+  if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('video/webm')) {
+    attempts.push({ mimeType: 'video/webm' });
+  }
+  attempts.push({});
+
+  let lastErr = null;
+  for (const opts of attempts) {
+    let candidate = null;
+    try {
+      candidate = Object.keys(opts).length > 0 ? new MediaRecorder(finalStream, opts) : new MediaRecorder(finalStream);
+      activeMimeType = candidate.mimeType || opts.mimeType || bestMime || 'video/webm';
+      recordedChunks = [];
+      discardFlag = false;
+      isPaused = false;
+      isMuted = false;
+
+      candidate.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordedChunks.push(e.data);
+        }
+      };
+
+      candidate.onerror = (ev) => {
+        const errMsg = ev?.error?.message || 'Error starting recording.';
+        cleanupAll();
+        chrome.runtime.sendMessage({ action: 'OFFSCREEN_RECORDING_ERROR', error: errMsg }).catch(() => {});
+      };
+
+      candidate.onstop = async () => {
+        if (isPaused && pauseStartedAt > 0) {
+          pausedDuration += Date.now() - pauseStartedAt;
+        }
+        const durationSec = Math.max(1, Math.round((Date.now() - startTime - pausedDuration) / 1000));
+        const thumbDataUrl = captureThumbnailFromVideoOrCanvas();
+        const outW = compositorCanvas ? compositorCanvas.width : (screenVideo?.videoWidth || camVideo?.videoWidth || 1280);
+        const outH = compositorCanvas ? compositorCanvas.height : (screenVideo?.videoHeight || camVideo?.videoHeight || 720);
+        const wasDiscarded = discardFlag;
+        const chunksCopy = recordedChunks.slice();
+        recordedChunks = [];
+
+        cleanupAll();
+
+        if (wasDiscarded || chunksCopy.length === 0) {
+          chrome.runtime.sendMessage({ action: 'OFFSCREEN_RECORDING_ENDED', discarded: true });
+          return;
+        }
+
+        const blob = new Blob(chunksCopy, { type: activeMimeType });
+        const saved = await saveCapture({
+          type: 'video',
+          title: activeTitle,
+          url: 'Local Recording',
+          createdAt: Date.now(),
+          width: outW,
+          height: outH,
+          duration: durationSec,
+          mimeType: activeMimeType,
+          blob,
+          thumbnailDataUrl: thumbDataUrl
+        });
+
+        chrome.runtime.sendMessage({
+          action: 'OFFSCREEN_RECORDING_ENDED',
+          discarded: false,
+          captureId: saved.id
+        });
+      };
+
+      candidate.start(1000);
+      return candidate;
+    } catch (err) {
+      lastErr = err;
+      if (candidate && candidate.state !== 'inactive') {
+        try { candidate.stop(); } catch {}
+      }
+    }
+  }
+  throw lastErr || new Error('Could not initialize MediaRecorder.');
+}
+
+function beginPreparedRecording() {
+  if (!isPrepared || preparedTracks.length === 0) {
+    cleanupAll();
+    return { ok: false, error: 'Screen sharing was stopped before recording started.' };
+  }
+  try {
+    const liveTracks = preparedTracks.filter((t) => t.readyState === 'live');
+    if (!liveTracks.some((t) => t.kind === 'video')) {
+      cleanupAll();
+      return { ok: false, error: 'Video stream ended before recording started.' };
+    }
+    const finalStream = new MediaStream(liveTracks);
+    mediaRecorder = createAndStartMediaRecorder(finalStream, preparedFormat, preparedHasAudio, preparedBitrate);
+    isPrepared = false;
+    isRecording = true;
+    startTime = Date.now();
+    pausedDuration = 0;
+    pauseStartedAt = 0;
+    return { ok: true, startedAt: startTime };
+  } catch (err) {
+    cleanupAll();
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+async function startOffscreenRecording(cfg) {
+  const prep = await prepareOffscreenRecording(cfg);
+  if (!prep.ok) return prep;
+  const started = beginPreparedRecording();
+  if (!started.ok) return started;
+  return { ok: true, startedAt: started.startedAt, warnings: prep.warnings || [] };
 }
 
 function stopOffscreenRecording(discard = false) {
@@ -426,10 +536,10 @@ function stopOffscreenRecording(discard = false) {
   }
 }
 
-async function captureSingleDesktopFrame(streamId, title = 'Desktop / Window Capture') {
-  let stream = null;
+async function prepareDesktopFrame(streamId) {
+  cleanupPendingDesktop();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    pendingDesktopStream = await navigator.mediaDevices.getUserMedia({
       video: {
         mandatory: {
           chromeMediaSource: 'desktop',
@@ -440,17 +550,26 @@ async function captureSingleDesktopFrame(streamId, title = 'Desktop / Window Cap
       },
       audio: false
     });
-    const vid = await createHiddenVideo(stream);
+    pendingDesktopVideo = await createHiddenVideo(pendingDesktopStream);
+    return { ok: true };
+  } catch (err) {
+    cleanupPendingDesktop();
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+async function snapDesktopFrame(title = 'Desktop / Window Capture') {
+  try {
+    if (!pendingDesktopStream || !pendingDesktopVideo) {
+      return { ok: false, error: 'No desktop video stream available.' };
+    }
     await new Promise((r) => setTimeout(r, 150));
-
     const c = document.createElement('canvas');
-    c.width = vid.videoWidth || 1920;
-    c.height = vid.videoHeight || 1080;
-    c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
+    c.width = pendingDesktopVideo.videoWidth || 1920;
+    c.height = pendingDesktopVideo.videoHeight || 1080;
+    c.getContext('2d').drawImage(pendingDesktopVideo, 0, 0, c.width, c.height);
     const dataUrl = c.toDataURL('image/png');
-
-    stream.getTracks().forEach((t) => t.stop());
-    stream = null;
+    cleanupPendingDesktop();
 
     const stagingId = await putStaging({
       kind: 'single-image',
@@ -461,9 +580,15 @@ async function captureSingleDesktopFrame(streamId, title = 'Desktop / Window Cap
     });
     return { ok: true, stagingId };
   } catch (err) {
-    if (stream) stream.getTracks().forEach((t) => t.stop());
+    cleanupPendingDesktop();
     return { ok: false, error: err?.message || String(err) };
   }
+}
+
+async function captureSingleDesktopFrame(streamId, title = 'Desktop / Window Capture') {
+  const prep = await prepareDesktopFrame(streamId);
+  if (!prep.ok) return prep;
+  return snapDesktopFrame(title);
 }
 
 async function takeRecordingSnapshot() {
@@ -500,8 +625,28 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     try {
       switch (msg.action) {
+        case 'OFFSCREEN_PREPARE_RECORDING':
+          sendResponse(await prepareOffscreenRecording(msg.config || {}));
+          break;
+        case 'OFFSCREEN_BEGIN_RECORDING':
+          sendResponse(beginPreparedRecording());
+          break;
+        case 'OFFSCREEN_ABORT_PREPARE':
+          cleanupAll();
+          sendResponse({ ok: true });
+          break;
         case 'OFFSCREEN_START_RECORDING':
           sendResponse(await startOffscreenRecording(msg.config || {}));
+          break;
+        case 'OFFSCREEN_PREPARE_DESKTOP_FRAME':
+          sendResponse(await prepareDesktopFrame(msg.streamId));
+          break;
+        case 'OFFSCREEN_SNAP_DESKTOP_FRAME':
+          sendResponse(await snapDesktopFrame(msg.title));
+          break;
+        case 'OFFSCREEN_CANCEL_DESKTOP_FRAME':
+          cleanupPendingDesktop();
+          sendResponse({ ok: true });
           break;
         case 'OFFSCREEN_CAPTURE_DESKTOP_FRAME':
           sendResponse(await captureSingleDesktopFrame(msg.streamId, msg.title));

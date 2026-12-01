@@ -1,4 +1,4 @@
-/* Yasin Screenshot — Content Script Overlays (Area Select, Countdown, Full-Page Progress, Live Recording Annotation) */
+/* Yasin Screenshot v2.1 — Content Script Overlays & Floating Recording HUD */
 #yasin-area-overlay {
   position: fixed !important;
   inset: 0 !important;
@@ -22,6 +22,10 @@
   background: transparent !important;
   display: none;
   cursor: move !important;
+}
+
+#yasin-area-box.yasin-record-box {
+  border-color: #ef4444 !important;
 }
 
 .yasin-handle {
@@ -83,7 +87,11 @@
   background: #334155 !important;
 }
 #yasin-area-toolbar button.yasin-btn-primary {
-  background: linear-gradient(135deg, #2563eb, #7c3aed) !important;
+  background: linear-gradient(135deg, #2563eb, #4f46e5) !important;
+}
+#yasin-area-toolbar button.yasin-btn-record {
+  background: linear-gradient(135deg, #dc2626, #e11d48) !important;
+  color: #ffffff !important;
 }
 #yasin-area-toolbar button.yasin-btn-cancel {
   background: transparent !important;
@@ -95,7 +103,7 @@
   top: 20px !important;
   left: 50% !important;
   transform: translateX(-50%) !important;
-  background: rgba(15, 23, 42, 0.9) !important;
+  background: rgba(15, 23, 42, 0.92) !important;
   color: #ffffff !important;
   padding: 8px 16px !important;
   border-radius: 999px !important;
@@ -120,7 +128,7 @@
 }
 
 .yasin-countdown-card {
-  background: rgba(15, 23, 42, 0.92) !important;
+  background: rgba(15, 23, 42, 0.94) !important;
   color: #ffffff !important;
   padding: 26px 40px !important;
   border-radius: 20px !important;
@@ -168,7 +176,7 @@
   cursor: pointer !important;
 }
 
-/* Live Recording Annotation Overlay & Toolbar */
+/* Live Recording Annotation Overlay & Floating HUD */
 #yasin-live-canvas {
   position: fixed !important;
   inset: 0 !important;
@@ -191,22 +199,85 @@
   z-index: 2147483647 !important;
   display: flex !important;
   align-items: center !important;
-  gap: 6px !important;
+  gap: 5px !important;
   background: rgba(15, 23, 42, 0.94) !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  padding: 7px 10px !important;
-  border-radius: 14px !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4) !important;
+  padding: 6px 10px !important;
+  border-radius: 999px !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42) !important;
   color: #ffffff !important;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  backdrop-filter: blur(8px) !important;
+}
+
+.yasin-drag-grip {
+  cursor: grab !important;
+  padding: 0 4px !important;
+  opacity: 0.55 !important;
+  user-select: none !important;
+  font-size: 13px !important;
+}
+
+.yasin-hud-status {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  padding: 0 4px !important;
+}
+
+.yasin-hud-dot {
+  width: 9px !important;
+  height: 9px !important;
+  border-radius: 50% !important;
+  background: #ef4444 !important;
+  animation: yasinHudPulse 1.1s infinite !important;
+}
+
+.yasin-hud-dot.paused {
+  background: #f59e0b !important;
+  animation: none !important;
+}
+
+@keyframes yasinHudPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.yasin-hud-sep {
+  width: 1px !important;
+  height: 18px !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+  margin: 0 2px !important;
+}
+
+.yasin-draw-tray {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+
+.yasin-draw-tray.yasin-hidden {
+  display: none !important;
+}
+
+#yasin-live-color {
+  width: 24px !important;
+  height: 24px !important;
+  border: none !important;
+  background: none !important;
+  cursor: pointer !important;
+  padding: 0 !important;
 }
 
 #yasin-live-toolbar button {
   background: transparent !important;
   border: none !important;
   color: #e2e8f0 !important;
-  padding: 6px 9px !important;
-  border-radius: 8px !important;
+  padding: 5px 8px !important;
+  border-radius: 999px !important;
   font-size: 12px !important;
   font-weight: 600 !important;
   cursor: pointer !important;
@@ -223,8 +294,13 @@
 }
 
 #yasin-live-toolbar button.stop-btn {
-  background: #e11d48 !important;
+  background: #dc2626 !important;
   color: #ffffff !important;
+  padding: 5px 12px !important;
+}
+
+#yasin-live-toolbar button.stop-btn:hover {
+  background: #b91c1c !important;
 }
 
 .yasin-click-ripple {

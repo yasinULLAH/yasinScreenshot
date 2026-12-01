@@ -1,6 +1,7 @@
 /**
- * Yasin Screenshot v2.0 — Popup Controller
- * Fixes popup-blocking-capture bug by firing capture commands non-blockingly and closing cleanly.
+ * Yasin Screenshot v2.1 — Popup Controller
+ * Seamless Zero-Tab recording dispatch, restricted-page detection, full active-recording controls,
+ * and Recent Captures quick-strip.
  */
 import { getSettings, saveSettings, applyTheme, formatDuration } from '../lib/settings.js';
 import { getStorageStats, listCaptures } from '../lib/storage.js';
@@ -11,6 +12,19 @@ let currentSettings = null;
 let selectedRecordMode = 'desktop';
 let elapsedTimer = null;
 
+function isRestrictedUrl(url = '') {
+  return (
+    !url ||
+    url.startsWith('chrome://') ||
+    url.startsWith('chrome-extension://') ||
+    url.startsWith('edge://') ||
+    url.startsWith('about:') ||
+    url.startsWith('view-source:') ||
+    url.startsWith('https://chrome.google.com/webstore') ||
+    url.startsWith('https://chromewebstore.google.com')
+  );
+}
+
 function dispatchAndClose(message) {
   try {
     chrome.runtime.sendMessage(message).catch(() => {});
@@ -18,6 +32,20 @@ function dispatchAndClose(message) {
     // Ignore
   }
   setTimeout(() => window.close(), 40);
+}
+
+function getRecordConfig() {
+  return {
+    mode: selectedRecordMode,
+    quality: $('rec-quality').value,
+    fps: Number($('rec-fps').value),
+    format: $('rec-format').value,
+    countdown: Number($('rec-countdown').value),
+    mic: $('rec-mic').checked,
+    systemAudio: $('rec-sys-audio').checked,
+    webcam: $('rec-webcam').checked,
+    liveToolbar: $('rec-live-toolbar').checked
+  };
 }
 
 async function loadRecentCaptures() {
@@ -59,14 +87,29 @@ async function loadRecentCaptures() {
       strip.appendChild(btn);
     }
   } catch {
-    // Ignore storage read issues
+    // Ignore
+  }
+}
+
+async function checkRestrictedTab() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab && isRestrictedUrl(tab.url)) {
+      $('restricted-notice').classList.remove('hidden');
+      document.querySelectorAll('.page-cap-btn').forEach((btn) => {
+        btn.disabled = true;
+        btn.style.opacity = '0.5';
+        btn.style.cursor = 'not-allowed';
+      });
+    }
+  } catch {
+    // Ignore
   }
 }
 
 async function init() {
   currentSettings = await getSettings();
   applyTheme(currentSettings.theme);
-
   switchTab(currentSettings.defaultTab || 'capture');
 
   // Populate Capture controls
@@ -86,16 +129,20 @@ async function init() {
   $('rec-webcam').checked = Boolean(currentSettings.recordWebcam);
   $('rec-live-toolbar').checked = currentSettings.showLiveToolbar !== false;
 
+  await checkRestrictedTab();
+
   // Check active recording status
   try {
     const res = await chrome.runtime.sendMessage({ action: 'GET_RECORDING_STATE' });
     if (res && res.ok && res.state && res.state.active) {
+      const st = res.state;
       $('active-rec-banner').classList.remove('hidden');
-      $('btn-rec-pause').textContent = res.state.paused ? 'Resume' : 'Pause';
-      $('rec-status-text').textContent = res.state.paused ? 'Recording paused' : 'Recording in progress…';
-      if (res.state.startedAt) {
+      $('btn-rec-pause').textContent = st.paused ? 'Resume' : 'Pause';
+      $('btn-rec-mute').textContent = st.muted ? 'Muted' : 'Mic';
+      $('rec-status-text').textContent = st.paused ? 'Paused' : 'Recording…';
+      if (st.startedAt) {
         const updateElapsed = () => {
-          const secs = Math.max(0, Math.floor((Date.now() - res.state.startedAt) / 1000));
+          const secs = Math.max(0, Math.floor((Date.now() - st.startedAt - (st.pausedAccumMs || 0)) / 1000));
           $('rec-elapsed-badge').textContent = formatDuration(secs);
         };
         updateElapsed();
@@ -106,7 +153,6 @@ async function init() {
     // Ignore
   }
 
-  // Load local library item count & recent strip
   try {
     const stats = await getStorageStats();
     $('lib-count').textContent = String(stats.totalCount || 0);
@@ -148,19 +194,34 @@ function bindEvents() {
   });
 
   // Active recording controls
+  $('btn-rec-snap').addEventListener('click', () => {
+    dispatchAndClose({ action: 'CONTROL_RECORDING', command: 'TAKE_SNAPSHOT' });
+  });
+  $('btn-rec-mute').addEventListener('click', async () => {
+    const res = await chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'TOGGLE_MUTE' });
+    if (res && res.ok) {
+      $('btn-rec-mute').textContent = res.muted ? 'Muted' : 'Mic';
+    }
+  });
   $('btn-rec-pause').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'TOGGLE_PAUSE' });
-    const paused = $('btn-rec-pause').textContent === 'Pause';
+    const res = await chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'TOGGLE_PAUSE' });
+    const paused = res?.ok ? Boolean(res.paused) : ($('btn-rec-pause').textContent === 'Pause');
     $('btn-rec-pause').textContent = paused ? 'Resume' : 'Pause';
-    $('rec-status-text').textContent = paused ? 'Recording paused' : 'Recording in progress…';
+    $('rec-status-text').textContent = paused ? 'Paused' : 'Recording…';
+  });
+  $('btn-rec-discard').addEventListener('click', async () => {
+    if (elapsedTimer) clearInterval(elapsedTimer);
+    await chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'DISCARD' });
+    $('active-rec-banner').classList.add('hidden');
   });
   $('btn-rec-stop').addEventListener('click', async () => {
     if (elapsedTimer) clearInterval(elapsedTimer);
     await chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'STOP' });
     $('active-rec-banner').classList.add('hidden');
+    window.close();
   });
 
-  // Capture actions — non-blocking dispatch so popup closes before screenshot compositor runs
+  // Capture actions — non-blocking dispatch
   $('act-visible').addEventListener('click', () => {
     dispatchAndClose({ action: 'CAPTURE_VISIBLE', fromPopup: true });
   });
@@ -198,7 +259,6 @@ function bindEvents() {
     dispatchAndClose({ action: 'OPEN_EDITOR_CLIPBOARD' });
   });
 
-  // Quick capture toggles
   $('chk-skip-annotate').addEventListener('change', async (e) => {
     currentSettings = await saveSettings({ skipAnnotating: e.target.checked });
   });
@@ -230,23 +290,14 @@ function bindEvents() {
   bindRecChange('rec-webcam', 'recordWebcam');
   bindRecChange('rec-live-toolbar', 'showLiveToolbar');
 
-  // Start Recording
+  // Start Seamless Zero-Tab Recording
   $('btn-start-recording').addEventListener('click', () => {
-    dispatchAndClose({
-      action: 'START_RECORDING',
-      config: {
-        mode: selectedRecordMode,
-        quality: $('rec-quality').value,
-        fps: Number($('rec-fps').value),
-        format: $('rec-format').value,
-        countdown: Number($('rec-countdown').value),
-        mic: $('rec-mic').checked,
-        systemAudio: $('rec-sys-audio').checked,
-        webcam: $('rec-webcam').checked,
-        liveToolbar: $('rec-live-toolbar').checked,
-        autostart: true
-      }
-    });
+    dispatchAndClose({ action: 'START_RECORDING', config: getRecordConfig() });
+  });
+
+  // Optional Full Studio Mode (for pre-flight device test)
+  $('btn-open-studio').addEventListener('click', () => {
+    dispatchAndClose({ action: 'OPEN_RECORDER_STUDIO', config: getRecordConfig() });
   });
 }
 

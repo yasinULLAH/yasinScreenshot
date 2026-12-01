@@ -15,7 +15,7 @@
         <img src="../icons/icon32.png" alt="Yasin Screenshot" class="brand-icon">
         <div>
           <div class="brand-title">Yasin Screenshot</div>
-          <div class="brand-sub">v2.0 • 100% Free &amp; Local</div>
+          <div class="brand-sub">v2.1 • Zero-Tab &amp; 100% Local</div>
         </div>
       </div>
       <div class="header-actions">
@@ -31,16 +31,19 @@
       </div>
     </header>
 
-    <!-- Active Recording Banner (shown when recording is running) -->
+    <!-- Active Recording Banner -->
     <section id="active-rec-banner" class="active-rec-banner hidden">
       <div class="rec-status-row">
         <span class="rec-dot"></span>
-        <span id="rec-status-text">Recording in progress…</span>
+        <span id="rec-status-text">Recording…</span>
         <span id="rec-elapsed-badge" class="rec-elapsed">00:00</span>
       </div>
       <div class="rec-controls-row">
+        <button id="btn-rec-snap" class="btn btn-sm" title="Capture Snapshot">Snap</button>
+        <button id="btn-rec-mute" class="btn btn-sm" title="Mute/Unmute Mic">Mic</button>
         <button id="btn-rec-pause" class="btn btn-sm">Pause</button>
-        <button id="btn-rec-stop" class="btn btn-danger btn-sm">Stop &amp; Save</button>
+        <button id="btn-rec-discard" class="btn btn-ghost btn-sm" title="Discard">✕</button>
+        <button id="btn-rec-stop" class="btn btn-danger btn-sm">Stop</button>
       </div>
     </section>
 
@@ -58,9 +61,13 @@
 
     <!-- CAPTURE TAB PANEL -->
     <main id="panel-capture" class="tab-panel">
+      <div id="restricted-notice" class="restricted-notice hidden">
+        Chrome internal pages block tab capture. Use <strong>Entire Screen &amp; App Window</strong> below instead.
+      </div>
+
       <div class="section-label">Capture Page</div>
       <div class="action-list">
-        <button class="action-item" id="act-visible">
+        <button class="action-item page-cap-btn" id="act-visible">
           <div class="action-icon blue">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
           </div>
@@ -71,7 +78,7 @@
           <span class="shortcut-pill">Alt+Shift+V</span>
         </button>
 
-        <button class="action-item" id="act-fullpage">
+        <button class="action-item page-cap-btn" id="act-fullpage">
           <div class="action-icon violet">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="13" y2="15"/></svg>
           </div>
@@ -82,7 +89,7 @@
           <span class="shortcut-pill">Alt+Shift+F</span>
         </button>
 
-        <button class="action-item" id="act-area">
+        <button class="action-item page-cap-btn" id="act-area">
           <div class="action-icon teal">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
           </div>
@@ -93,7 +100,7 @@
           <span class="shortcut-pill">Alt+Shift+S</span>
         </button>
 
-        <button class="action-item" id="act-delay">
+        <button class="action-item page-cap-btn" id="act-delay">
           <div class="action-icon amber">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><path d="M9 2h6"/></svg>
           </div>
@@ -117,7 +124,7 @@
           </div>
           <div class="action-info">
             <div class="action-title">Entire Screen &amp; App Window</div>
-            <div class="action-desc">Capture any monitor or desktop app</div>
+            <div class="action-desc">Direct native picker • Zero extra tabs</div>
           </div>
         </button>
 
@@ -232,17 +239,21 @@
         </label>
 
         <label class="toggle-row">
-          <span>Live Drawing Toolbar</span>
+          <span>Floating Recording HUD &amp; Draw</span>
           <input type="checkbox" id="rec-live-toolbar" checked>
         </label>
       </div>
 
       <button id="btn-start-recording" class="btn btn-primary start-rec-btn">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="7"/></svg>
-        Start Local Recording
+        Start Recording (Zero-Tab)
       </button>
 
-      <div class="local-note">Unlimited recording length • Zero watermarks • Saved locally</div>
+      <div class="studio-link-row">
+        <button id="btn-open-studio" class="footer-link" type="button">Open Full Studio (Mic / Cam Device Test)</button>
+      </div>
+
+      <div class="local-note">Records silently in background • Zero extra tabs • Saved locally</div>
     </main>
 
     <!-- Footer Bar -->

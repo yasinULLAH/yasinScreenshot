@@ -1,23 +1,24 @@
 /**
- * Yasin Screenshot v2.0 — Content Script
+ * Yasin Screenshot v2.1 — Content Script
  * Powers:
- * 1) Selected Area Capture (drag, resize, Shift-square, Enter confirm, Capture/Copy/Download)
- * 2) Full-Page Smart Scrolling Capture (with fixed/sticky hiding & scrollable container support)
- * 3) Visual Countdown Overlay for Delayed Capture (XSS-safe textContent + Cancel)
- * 4) Draggable Live On-Screen Recording Annotation Toolbar (Pen, True-Alpha Highlighter,
- *    Arrow, Rect, Laser Pointer, Undo, Click Ripple, Pause/Stop, zero leaked listeners)
+ * 1) Selected Area Screenshot & Selected Area Video Recording Overlay
+ * 2) Full-Page Smart Scrolling Capture (with fixed/sticky hiding)
+ * 3) Visual Countdown Overlay for Delayed Capture & Zero-Tab Recording
+ * 4) Sleek Draggable Floating Recording HUD (Live Timer, Pause/Resume, Mute, Snapshot,
+ *    Collapsible Drawing Tools: Pen, True-Alpha Highlighter, Arrow, Rect, Laser, Undo, Clicks, Discard, Stop)
  */
 (() => {
   if (window.__YASIN_SCREENSHOT_LOADED__) return;
   window.__YASIN_SCREENSHOT_LOADED__ = true;
 
   // =========================================================================
-  // 1. SELECTED AREA CAPTURE OVERLAY
+  // 1. SELECTED AREA OVERLAY (SCREENSHOT OR CUSTOM-AREA VIDEO RECORDING)
   // =========================================================================
   let areaCleanup = null;
 
-  function startAreaSelect() {
+  function startAreaSelect(purpose = 'screenshot') {
     if (areaCleanup) areaCleanup();
+    const isRecord = purpose === 'record';
 
     const overlay = document.createElement('div');
     overlay.id = 'yasin-area-overlay';
@@ -27,10 +28,13 @@
 
     const hint = document.createElement('div');
     hint.id = 'yasin-area-hint';
-    hint.textContent = 'Drag to select an area • Hold Shift for square • Enter to capture • Esc to cancel';
+    hint.textContent = isRecord
+      ? 'Drag to select video recording area • Enter to start recording • Esc to cancel'
+      : 'Drag to select an area • Hold Shift for square • Enter to capture • Esc to cancel';
 
     const box = document.createElement('div');
     box.id = 'yasin-area-box';
+    if (isRecord) box.classList.add('yasin-record-box');
 
     const dims = document.createElement('div');
     dims.id = 'yasin-area-dims';
@@ -45,18 +49,23 @@
 
     const toolbar = document.createElement('div');
     toolbar.id = 'yasin-area-toolbar';
-    toolbar.innerHTML = `
-      <button type="button" class="yasin-btn-primary" data-act="edit">Capture &amp; Edit</button>
-      <button type="button" data-act="copy">Copy</button>
-      <button type="button" data-act="download">Download</button>
-      <button type="button" class="yasin-btn-cancel" data-act="cancel">Cancel</button>
-    `;
+    toolbar.innerHTML = isRecord
+      ? `
+        <button type="button" class="yasin-btn-record" data-act="record-area">● Start Recording Area</button>
+        <button type="button" class="yasin-btn-cancel" data-act="cancel">Cancel</button>
+      `
+      : `
+        <button type="button" class="yasin-btn-primary" data-act="edit">Capture &amp; Edit</button>
+        <button type="button" data-act="copy">Copy</button>
+        <button type="button" data-act="download">Download</button>
+        <button type="button" class="yasin-btn-cancel" data-act="cancel">Cancel</button>
+      `;
 
     overlay.append(backdrop, hint, box, toolbar);
     document.documentElement.appendChild(overlay);
 
     let rect = { x: 0, y: 0, w: 0, h: 0 };
-    let mode = null; // 'draw' | 'move' | 'resize'
+    let mode = null;
     let resizeDir = '';
     let startX = 0;
     let startY = 0;
@@ -78,7 +87,7 @@
       dims.textContent = `${Math.round(rect.w)} × ${Math.round(rect.h)} px`;
 
       toolbar.style.display = 'flex';
-      const tbW = toolbar.offsetWidth || 310;
+      const tbW = toolbar.offsetWidth || 280;
       const tbH = toolbar.offsetHeight || 40;
       let tx = rect.x + rect.w - tbW;
       let ty = rect.y + rect.h + 10;
@@ -140,15 +149,15 @@
         let { x, y, w, h } = origRect;
         const dx = cx - startX;
         const dy = cy - startY;
-        if (resizeDir.includes('e')) w = Math.max(12, Math.min(window.innerWidth - x, origRect.w + dx));
-        if (resizeDir.includes('s')) h = Math.max(12, Math.min(window.innerHeight - y, origRect.h + dy));
+        if (resizeDir.includes('e')) w = Math.max(24, Math.min(window.innerWidth - x, origRect.w + dx));
+        if (resizeDir.includes('s')) h = Math.max(24, Math.min(window.innerHeight - y, origRect.h + dy));
         if (resizeDir.includes('w')) {
-          const nx = Math.max(0, Math.min(origRect.x + origRect.w - 12, origRect.x + dx));
+          const nx = Math.max(0, Math.min(origRect.x + origRect.w - 24, origRect.x + dx));
           w = origRect.w + (origRect.x - nx);
           x = nx;
         }
         if (resizeDir.includes('n')) {
-          const ny = Math.max(0, Math.min(origRect.y + origRect.h - 12, origRect.y + dy));
+          const ny = Math.max(0, Math.min(origRect.y + origRect.h - 24, origRect.y + dy));
           h = origRect.h + (origRect.y - ny);
           y = ny;
         }
@@ -162,19 +171,34 @@
     }
 
     async function executeAreaAction(act) {
-      if (rect.w < 4 || rect.h < 4) return;
+      if (rect.w < 12 || rect.h < 12) return;
       const finalRect = { ...rect };
       const dpr = window.devicePixelRatio || 1;
+      const vw = Math.max(1, window.innerWidth);
+      const vh = Math.max(1, window.innerHeight);
       cleanup();
 
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      if (act === 'record-area') {
+        chrome.runtime.sendMessage({
+          action: 'AREA_RECORD_SELECTED',
+          areaCrop: {
+            x: Math.max(0, finalRect.x / vw),
+            y: Math.max(0, finalRect.y / vh),
+            w: Math.min(1, finalRect.w / vw),
+            h: Math.min(1, finalRect.h / vh)
+          }
+        });
+        return;
+      }
 
       if (act === 'edit') {
         chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: 'edit', rect: finalRect, dpr });
       } else if (act === 'copy' || act === 'download') {
         const res = await chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: act, rect: finalRect, dpr });
         if (res && res.ok && res.dataUrl) {
-          const canvas = await cropDataUrl(res.dataUrl, finalRect, dpr);
+          const canvas = await cropDataUrl(res.dataUrl, finalRect);
           if (act === 'copy') {
             canvas.toBlob(async (blob) => {
               try {
@@ -201,13 +225,13 @@
     function onKeyDown(e) {
       if (e.key === 'Escape') {
         cleanup();
-      } else if (e.key === 'Enter' && rect.w >= 4 && rect.h >= 4) {
+      } else if (e.key === 'Enter' && rect.w >= 12 && rect.h >= 12) {
         e.preventDefault();
-        executeAreaAction('edit');
+        executeAreaAction(isRecord ? 'record-area' : 'edit');
       }
     }
 
-    async function cropDataUrl(dataUrl, r, dpr) {
+    async function cropDataUrl(dataUrl, r) {
       return new Promise((resolve, reject) => {
         const img = new Image();
         img.onload = () => {
@@ -276,7 +300,6 @@
     const origScrollBehavior = document.documentElement.style.scrollBehavior;
     document.documentElement.style.scrollBehavior = 'auto';
 
-    // Find fixed/sticky elements to hide cleanly after slice 0
     const fixedEls = [];
     if (hideFixed) {
       const all = document.querySelectorAll('*');
@@ -303,8 +326,7 @@
     document.documentElement.appendChild(pill);
 
     let cancelled = false;
-    const onCancel = () => { cancelled = true; };
-    cancelBtn.addEventListener('click', onCancel);
+    cancelBtn.addEventListener('click', () => { cancelled = true; });
     const onEsc = (e) => { if (e.key === 'Escape') cancelled = true; };
     window.addEventListener('keydown', onEsc);
 
@@ -363,7 +385,7 @@
   }
 
   // =========================================================================
-  // 3. VISUAL COUNTDOWN OVERLAY (DELAYED CAPTURE)
+  // 3. VISUAL COUNTDOWN OVERLAY
   // =========================================================================
   function runCountdown(seconds = 3, label = 'Capturing in') {
     return new Promise((resolve) => {
@@ -423,12 +445,22 @@
   }
 
   // =========================================================================
-  // 4. LIVE ON-SCREEN RECORDING ANNOTATION TOOLBAR
+  // 4. SLEEK FLOATING RECORDING HUD & LIVE ANNOTATION TOOLBAR
   // =========================================================================
   let liveState = null;
 
-  function showLiveRecordToolbar() {
-    if (liveState) return;
+  function fmtHudTime(sec) {
+    const total = Math.max(0, Math.floor(sec));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function showLiveRecordToolbar(cfg = {}) {
+    if (liveState) {
+      updateLiveHudState(cfg);
+      return;
+    }
 
     const canvas = document.createElement('canvas');
     canvas.id = 'yasin-live-canvas';
@@ -439,19 +471,28 @@
     const toolbar = document.createElement('div');
     toolbar.id = 'yasin-live-toolbar';
     toolbar.innerHTML = `
-      <span class="yasin-drag-grip" title="Drag toolbar" style="cursor:grab;padding:0 4px;opacity:0.6;user-select:none;">⋮⋮</span>
-      <button type="button" data-tool="cursor" class="active" title="Mouse Cursor">Cursor</button>
-      <button type="button" data-tool="pen" title="Draw Pen">Pen</button>
-      <button type="button" data-tool="highlighter" title="Translucent Highlighter">Highlight</button>
-      <button type="button" data-tool="arrow" title="Arrow">Arrow</button>
-      <button type="button" data-tool="rect" title="Rectangle">Rect</button>
-      <button type="button" data-tool="laser" title="Laser Pointer">Laser</button>
-      <input type="color" id="yasin-live-color" value="#ef4444" title="Color" style="width:26px;height:26px;border:none;background:none;cursor:pointer;">
-      <button type="button" data-act="undo" title="Undo Last Stroke">Undo</button>
-      <button type="button" data-act="clear" title="Clear Drawings">Clear</button>
-      <button type="button" data-act="clicks" class="active" title="Click Highlight Ring">Clicks</button>
-      <button type="button" data-act="pause" title="Pause/Resume Recording">Pause</button>
-      <button type="button" data-act="stop" class="stop-btn" title="Stop Recording">Stop</button>
+      <span class="yasin-drag-grip" title="Drag HUD">⋮⋮</span>
+      <span class="yasin-hud-status"><span class="yasin-hud-dot" id="yasin-hud-dot"></span><span id="yasin-hud-timer">00:00</span></span>
+      <div class="yasin-hud-sep"></div>
+      <button type="button" data-act="toggle-draw" title="Toggle Drawing Tools">Draw</button>
+      <div class="yasin-draw-tray ${cfg.showDrawTools ? '' : 'yasin-hidden'}" id="yasin-draw-tray">
+        <button type="button" data-tool="cursor" class="active" title="Mouse Cursor">Cursor</button>
+        <button type="button" data-tool="pen" title="Pen">Pen</button>
+        <button type="button" data-tool="highlighter" title="Highlighter">Mark</button>
+        <button type="button" data-tool="arrow" title="Arrow">Arrow</button>
+        <button type="button" data-tool="rect" title="Rect">Rect</button>
+        <button type="button" data-tool="laser" title="Laser Pointer">Laser</button>
+        <input type="color" id="yasin-live-color" value="#ef4444" title="Color">
+        <button type="button" data-act="undo" title="Undo">Undo</button>
+        <button type="button" data-act="clear" title="Clear">Clear</button>
+        <button type="button" data-act="clicks" class="active" title="Click Ripple">Clicks</button>
+      </div>
+      <div class="yasin-hud-sep"></div>
+      <button type="button" data-act="snapshot" title="Take Snapshot">Snap</button>
+      <button type="button" data-act="mute" id="yasin-hud-mute" title="Mute / Unmute Mic">${cfg.muted ? 'Unmute' : 'Mic'}</button>
+      <button type="button" data-act="pause" id="yasin-hud-pause" title="Pause / Resume">${cfg.paused ? 'Resume' : 'Pause'}</button>
+      <button type="button" data-act="discard" title="Discard Recording">✕</button>
+      <button type="button" data-act="stop" class="stop-btn" title="Stop &amp; Save Recording">Stop</button>
     `;
 
     document.documentElement.append(canvas, toolbar);
@@ -466,7 +507,20 @@
     let snapshot = null;
     const undoSnapshots = [];
 
-    // Draggable toolbar logic
+    let hudStartedAt = cfg.startedAt || Date.now();
+    let hudPaused = Boolean(cfg.paused);
+    let hudPausedAccum = cfg.pausedAccumMs || 0;
+
+    const timerTick = () => {
+      if (hudPaused) return;
+      const secs = (Date.now() - hudStartedAt - hudPausedAccum) / 1000;
+      const el = toolbar.querySelector('#yasin-hud-timer');
+      if (el) el.textContent = fmtHudTime(secs);
+    };
+    timerTick();
+    const timerHandle = setInterval(timerTick, 500);
+
+    // Draggable HUD
     let draggingBar = false;
     let barOffX = 0;
     let barOffY = 0;
@@ -584,7 +638,6 @@
 
       if (tool === 'pen' || tool === 'highlighter') {
         strokePoints.push({ x: e.clientX, y: e.clientY });
-        // Restore pre-stroke snapshot so translucent highlighter never compounds alpha
         ctx.putImageData(snapshot, 0, 0);
         ctx.save();
         ctx.beginPath();
@@ -623,19 +676,27 @@
         tool = btn.dataset.tool;
         toolbar.querySelectorAll('button[data-tool]').forEach((b) => b.classList.toggle('active', b === btn));
         canvas.classList.toggle('drawing-active', tool !== 'cursor');
+      } else if (btn.dataset.act === 'toggle-draw') {
+        const tray = toolbar.querySelector('#yasin-draw-tray');
+        tray.classList.toggle('yasin-hidden');
+        btn.classList.toggle('active', !tray.classList.contains('yasin-hidden'));
       } else if (btn.dataset.act === 'undo') {
-        if (undoSnapshots.length > 0) {
-          ctx.putImageData(undoSnapshots.pop(), 0, 0);
-        }
+        if (undoSnapshots.length > 0) ctx.putImageData(undoSnapshots.pop(), 0, 0);
       } else if (btn.dataset.act === 'clear') {
         pushUndoSnapshot();
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       } else if (btn.dataset.act === 'clicks') {
         clickHighlight = !clickHighlight;
         btn.classList.toggle('active', clickHighlight);
+      } else if (btn.dataset.act === 'snapshot') {
+        chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'TAKE_SNAPSHOT' });
+      } else if (btn.dataset.act === 'mute') {
+        chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'TOGGLE_MUTE' });
       } else if (btn.dataset.act === 'pause') {
         chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'TOGGLE_PAUSE' });
-        btn.textContent = btn.textContent === 'Pause' ? 'Resume' : 'Pause';
+      } else if (btn.dataset.act === 'discard') {
+        chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'DISCARD' });
+        hideLiveRecordToolbar();
       } else if (btn.dataset.act === 'stop') {
         chrome.runtime.sendMessage({ action: 'CONTROL_RECORDING', command: 'STOP' });
         hideLiveRecordToolbar();
@@ -648,11 +709,45 @@
     window.addEventListener('resize', onResize);
     window.addEventListener('click', onWindowClick, true);
 
-    liveState = { canvas, toolbar, onResize, onWindowClick, onWindowMove, onWindowUp };
+    liveState = {
+      canvas,
+      toolbar,
+      timerHandle,
+      onResize,
+      onWindowClick,
+      onWindowMove,
+      onWindowUp,
+      updateState: (st) => {
+        if (st.startedAt) hudStartedAt = st.startedAt;
+        if (st.pausedAccumMs !== undefined) hudPausedAccum = st.pausedAccumMs;
+        if (st.paused !== undefined) {
+          hudPaused = Boolean(st.paused);
+          const pBtn = toolbar.querySelector('#yasin-hud-pause');
+          const dot = toolbar.querySelector('#yasin-hud-dot');
+          if (pBtn) pBtn.textContent = hudPaused ? 'Resume' : 'Pause';
+          if (dot) dot.classList.toggle('paused', hudPaused);
+        }
+        if (st.muted !== undefined) {
+          const mBtn = toolbar.querySelector('#yasin-hud-mute');
+          if (mBtn) {
+            mBtn.textContent = st.muted ? 'Muted' : 'Mic';
+            mBtn.classList.toggle('active', Boolean(st.muted));
+          }
+        }
+      }
+    };
+    liveState.updateState(cfg);
+  }
+
+  function updateLiveHudState(state) {
+    if (liveState && liveState.updateState) {
+      liveState.updateState(state || {});
+    }
   }
 
   function hideLiveRecordToolbar() {
     if (!liveState) return;
+    clearInterval(liveState.timerHandle);
     window.removeEventListener('resize', liveState.onResize);
     window.removeEventListener('click', liveState.onWindowClick, true);
     window.removeEventListener('pointermove', liveState.onWindowMove);
@@ -671,7 +766,11 @@
         sendResponse({ ok: true });
         return false;
       case 'START_AREA_SELECT':
-        startAreaSelect();
+        startAreaSelect('screenshot');
+        sendResponse({ ok: true });
+        return false;
+      case 'START_AREA_RECORD_SELECT':
+        startAreaSelect('record');
         sendResponse({ ok: true });
         return false;
       case 'FULLPAGE_INIT':
@@ -694,7 +793,11 @@
         runCountdown(msg.seconds || 3, msg.label || 'Capturing in').then(sendResponse);
         return true;
       case 'SHOW_LIVE_RECORD_TOOLBAR':
-        showLiveRecordToolbar();
+        showLiveRecordToolbar(msg.config || {});
+        sendResponse({ ok: true });
+        return false;
+      case 'UPDATE_LIVE_HUD_STATE':
+        updateLiveHudState(msg.state || {});
         sendResponse({ ok: true });
         return false;
       case 'HIDE_LIVE_RECORD_TOOLBAR':

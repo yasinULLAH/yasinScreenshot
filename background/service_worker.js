@@ -1,12 +1,14 @@
 /**
- * Yasin Screenshot v2.0 — Manifest V3 Background Service Worker
- * 100% Local & Free Screen Capture and Screen Recording Coordinator.
+ * Yasin Screenshot v2.1 — Manifest V3 Background Service Worker
+ * 100% Local & Free Screen Capture and Seamless Zero-Tab Screen Recording Coordinator.
  *
- * Key hardening fixes in v2.0:
- * - Persists recordingState in chrome.storage.session so MV3 SW suspension never wipes state.
- * - Serializes context menu creation with a mutex to eliminate duplicate-ID race conditions.
- * - Enforces Chrome's captureVisibleTab rate limit (>=540ms spacing + backoff retry) during full-page scroll.
- * - Quick Save respects configured imageFormat (PNG/JPEG/WebP), quality, and autoSaveToLibrary.
+ * v2.1 Zero-Tab Architecture:
+ * - Uses Chrome's Offscreen Document API + tabCapture + desktopCapture so recording
+ *   NEVER opens a separate recorder tab/window (matching Loom / Awesome Screenshot / Screenity).
+ * - Desktop & App Window screenshots also capture silently via desktopCapture + Offscreen,
+ *   opening straight in the Annotation Studio.
+ * - Custom Area video recording lets the user draw the exact region on the live page first.
+ * - Floating Recording HUD stays synced across tabs via chrome.tabs.onActivated.
  */
 import { getSettings, buildFilename } from '../lib/settings.js';
 import { putStaging, saveCapture, pruneOldStaging } from '../lib/storage.js';
@@ -14,15 +16,22 @@ import { putStaging, saveCapture, pruneOldStaging } from '../lib/storage.js';
 const DEFAULT_RECORDING_STATE = {
   active: false,
   paused: false,
+  muted: false,
   startedAt: 0,
+  pausedAt: 0,
+  pausedAccumMs: 0,
+  engine: 'offscreen', // 'offscreen' | 'tab'
   recorderTabId: null,
   targetTabId: null,
-  mode: 'desktop'
+  mode: 'desktop',
+  showLiveToolbar: true
 };
 
 let memoryRecordingState = { ...DEFAULT_RECORDING_STATE };
+let pendingAreaRecordConfig = null;
 let lastCaptureVisibleAt = 0;
 let contextMenuLock = Promise.resolve();
+let offscreenCreatePromise = null;
 
 // --- Persistent Session State (Survives MV3 Service Worker Sleep) ---
 async function getRecordingState() {
@@ -37,12 +46,18 @@ async function getRecordingState() {
     // Fallback to memoryRecordingState
   }
 
-  // Verify recorder tab still exists if marked active
-  if (memoryRecordingState.active && memoryRecordingState.recorderTabId) {
-    try {
-      await chrome.tabs.get(memoryRecordingState.recorderTabId);
-    } catch {
-      await setRecordingState({ ...DEFAULT_RECORDING_STATE });
+  if (memoryRecordingState.active) {
+    if (memoryRecordingState.engine === 'tab' && memoryRecordingState.recorderTabId) {
+      try {
+        await chrome.tabs.get(memoryRecordingState.recorderTabId);
+      } catch {
+        await setRecordingState({ ...DEFAULT_RECORDING_STATE });
+      }
+    } else if (memoryRecordingState.engine === 'offscreen') {
+      const hasDoc = await hasOffscreenDocument();
+      if (!hasDoc) {
+        await setRecordingState({ ...DEFAULT_RECORDING_STATE });
+      }
     }
   }
   return memoryRecordingState;
@@ -61,6 +76,46 @@ async function setRecordingState(patch) {
   return memoryRecordingState;
 }
 
+// --- Offscreen Document Lifecycle ---
+async function hasOffscreenDocument() {
+  if (chrome.runtime.getContexts) {
+    const contexts = await chrome.runtime.getContexts({
+      contextTypes: ['OFFSCREEN_DOCUMENT'],
+      documentUrls: [chrome.runtime.getURL('offscreen/offscreen.html')]
+    });
+    return contexts.length > 0;
+  }
+  return false;
+}
+
+async function ensureOffscreenDocument() {
+  if (await hasOffscreenDocument()) return;
+  if (offscreenCreatePromise) {
+    await offscreenCreatePromise;
+    return;
+  }
+  offscreenCreatePromise = chrome.offscreen.createDocument({
+    url: 'offscreen/offscreen.html',
+    reasons: ['USER_MEDIA', 'DISPLAY_MEDIA'],
+    justification: 'Seamless local screen, tab, and webcam recording without opening extra browser tabs.'
+  });
+  try {
+    await offscreenCreatePromise;
+  } finally {
+    offscreenCreatePromise = null;
+  }
+}
+
+async function closeOffscreenDocument() {
+  try {
+    if (await hasOffscreenDocument()) {
+      await chrome.offscreen.closeDocument();
+    }
+  } catch {
+    // Ignore close race
+  }
+}
+
 // --- Context Menus Setup (Serialized Mutex) ---
 function setupContextMenus() {
   contextMenuLock = contextMenuLock
@@ -76,7 +131,7 @@ function setupContextMenus() {
         { id: 'yasin-area', parentId: 'yasin-root', title: 'Capture Selected Area', contexts: ['page', 'selection', 'image', 'link'] },
         { id: 'yasin-delay', parentId: 'yasin-root', title: `Capture After Delay (${settings.delaySeconds || 3}s)`, contexts: ['page', 'selection', 'image', 'link'] },
         { id: 'yasin-sep-1', parentId: 'yasin-root', type: 'separator', contexts: ['page', 'selection', 'image', 'link'] },
-        { id: 'yasin-record', parentId: 'yasin-root', title: 'Start Screen Recording', contexts: ['page', 'selection', 'image', 'link'] },
+        { id: 'yasin-record', parentId: 'yasin-root', title: 'Record Screen (Zero-Tab)', contexts: ['page', 'selection', 'image', 'link'] },
         { id: 'yasin-library', parentId: 'yasin-root', title: 'Open Local Library', contexts: ['page', 'selection', 'image', 'link'] }
       ];
 
@@ -165,9 +220,83 @@ async function openEditorWithStaging(stagingId, extraParams = '') {
   await chrome.tabs.create({ url });
 }
 
+function chooseDesktopMediaAsync(sources, tab) {
+  return new Promise((resolve) => {
+    try {
+      chrome.desktopCapture.chooseDesktopMedia(sources, tab, (streamId, options) => {
+        resolve({ streamId: streamId || '', options: options || {} });
+      });
+    } catch {
+      resolve({ streamId: '', options: {} });
+    }
+  });
+}
+
+async function injectHudOnTab(tabId, state) {
+  if (!tabId) return;
+  try {
+    const t = await chrome.tabs.get(tabId);
+    if (!t || isRestrictedUrl(t.url)) return;
+    await ensureContentScript(tabId);
+    await chrome.tabs.sendMessage(tabId, {
+      action: 'SHOW_LIVE_RECORD_TOOLBAR',
+      config: {
+        startedAt: state.startedAt,
+        paused: state.paused,
+        muted: state.muted,
+        pausedAccumMs: state.pausedAccumMs || 0,
+        showDrawTools: state.showLiveToolbar !== false
+      }
+    });
+  } catch {
+    // Restricted or unloaded tab
+  }
+}
+
+async function removeHudFromAllTabs() {
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const t of tabs) {
+      if (t.id && !isRestrictedUrl(t.url)) {
+        chrome.tabs.sendMessage(t.id, { action: 'HIDE_LIVE_RECORD_TOOLBAR' }).catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+async function broadcastHudState(state) {
+  try {
+    const tabs = await chrome.tabs.query({ active: true });
+    for (const t of tabs) {
+      if (t.id && !isRestrictedUrl(t.url)) {
+        chrome.tabs.sendMessage(t.id, {
+          action: 'UPDATE_LIVE_HUD_STATE',
+          state: {
+            paused: state.paused,
+            muted: state.muted,
+            startedAt: state.startedAt,
+            pausedAccumMs: state.pausedAccumMs || 0
+          }
+        }).catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+// Keep HUD synced when user switches tabs during active offscreen recording
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  const state = await getRecordingState();
+  if (state.active && state.engine === 'offscreen') {
+    await injectHudOnTab(tabId, state);
+  }
+});
+
 /**
  * Rate-limit-safe wrapper around chrome.tabs.captureVisibleTab.
- * Chrome caps calls at MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND (2/sec = 500ms).
  */
 async function safeCaptureVisibleTab(windowId, options = { format: 'png' }) {
   const minInterval = 540;
@@ -192,9 +321,6 @@ async function safeCaptureVisibleTab(windowId, options = { format: 'png' }) {
   throw new Error('Failed to capture tab after retries');
 }
 
-/**
- * Converts a PNG dataUrl to target format/quality blob using OffscreenCanvas in SW.
- */
 async function convertDataUrlForQuickSave(dataUrl, format = 'png', quality = 92) {
   const resp = await fetch(dataUrl);
   const srcBlob = await resp.blob();
@@ -215,7 +341,6 @@ async function convertDataUrlForQuickSave(dataUrl, format = 'png', quality = 92)
   ctx.drawImage(bmp, 0, 0);
   const outBlob = await canvas.convertToBlob({ type: mime, quality: Math.min(1, Math.max(0.5, quality / 100)) });
 
-  // Convert blob to dataUrl for chrome.downloads
   const buf = await outBlob.arrayBuffer();
   const bytes = new Uint8Array(buf);
   let bin = '';
@@ -230,11 +355,10 @@ async function convertDataUrlForQuickSave(dataUrl, format = 'png', quality = 92)
 // --- Capture Modes ---
 async function captureVisiblePart(tab, opts = {}) {
   if (!tab || isRestrictedUrl(tab.url)) {
-    notifyUser('Yasin Screenshot', 'Chrome restricts capturing internal browser pages. Try "Entire Screen / App Window" instead.');
+    notifyUser('Yasin Screenshot', 'Chrome restricts capturing internal browser pages. Use "Entire Screen & App Window" instead.');
     return { ok: false, error: 'Restricted browser page' };
   }
 
-  // Wait briefly so popup has fully dismissed from compositor
   if (opts.fromPopup) {
     await new Promise((r) => setTimeout(r, 120));
   }
@@ -242,7 +366,6 @@ async function captureVisiblePart(tab, opts = {}) {
   const settings = await getSettings();
   const dataUrl = await safeCaptureVisibleTab(tab.windowId, { format: 'png' });
 
-  // Quick Save / Skip Annotating mode
   if (opts.quickDownload || (settings.skipAnnotating && !opts.forceEditor)) {
     const converted = await convertDataUrlForQuickSave(dataUrl, settings.imageFormat, settings.imageQuality);
     const filename = buildFilename(settings.filenameTemplate, converted.ext, {
@@ -306,7 +429,7 @@ async function captureAfterDelay(tab, delaySec) {
 
 async function startAreaSelection(tab) {
   if (!tab || isRestrictedUrl(tab.url)) {
-    notifyUser('Yasin Screenshot', 'Cannot select area on restricted Chrome pages. Use Entire Screen / App Window instead.');
+    notifyUser('Yasin Screenshot', 'Cannot select area on restricted Chrome pages. Use Entire Screen & App Window instead.');
     return { ok: false, error: 'Restricted browser page' };
   }
   await ensureContentScript(tab.id);
@@ -334,7 +457,7 @@ async function captureFullPage(tab) {
   }
 
   const { totalWidth, totalHeight, viewportWidth, viewportHeight, dpr } = metrics;
-  const maxSlices = 50; // Guard against infinite-scroll pages
+  const maxSlices = 50;
   const stepY = Math.max(100, viewportHeight);
   const slices = [];
   let y = 0;
@@ -370,7 +493,6 @@ async function captureFullPage(tab) {
       await chrome.tabs.sendMessage(tab.id, { action: 'FULLPAGE_HIDE_UI', hidden: false });
 
       const actualY = scrollRes ? scrollRes.actualY : targetY;
-      // Avoid duplicate trailing frames if page stopped scrolling
       if (index > 0 && actualY === prevActualY) {
         break;
       }
@@ -412,15 +534,202 @@ async function captureFullPage(tab) {
   return { ok: true, stagingId, sliceCount: slices.length };
 }
 
-async function openDesktopScreenshot(delaySec = 0) {
-  const url = chrome.runtime.getURL(`recorder/recorder.html?mode=desktop-screenshot&delay=${encodeURIComponent(delaySec)}`);
-  await chrome.tabs.create({ url });
-  return { ok: true };
+// --- Seamless Zero-Tab Desktop / App Window Screenshot ---
+async function captureDesktopScreenshotSeamless(delaySec = 0, tab = null) {
+  const activeTab = tab || (await getActiveTab());
+  if (!activeTab) {
+    return openRecorderStudio({ mode: 'desktop-screenshot', delay: delaySec });
+  }
+
+  const { streamId } = await chooseDesktopMediaAsync(['screen', 'window'], activeTab);
+  if (!streamId) {
+    return { ok: false, cancelled: true };
+  }
+
+  if (delaySec > 0) {
+    if (!isRestrictedUrl(activeTab.url)) {
+      await ensureContentScript(activeTab.id);
+      const cd = await chrome.tabs.sendMessage(activeTab.id, {
+        action: 'START_COUNTDOWN',
+        seconds: Number(delaySec),
+        label: 'Capturing desktop in'
+      });
+      if (cd && cd.cancelled) return { ok: false, cancelled: true };
+      await new Promise((r) => setTimeout(r, 120));
+    } else {
+      await new Promise((r) => setTimeout(r, Number(delaySec) * 1000));
+    }
+  }
+
+  await ensureOffscreenDocument();
+  const res = await chrome.runtime.sendMessage({
+    target: 'offscreen',
+    action: 'OFFSCREEN_CAPTURE_DESKTOP_FRAME',
+    streamId,
+    title: 'Desktop / Window Capture'
+  });
+
+  const recState = await getRecordingState();
+  if (!recState.active) {
+    await closeOffscreenDocument();
+  }
+
+  if (res && res.ok && res.stagingId) {
+    await openEditorWithStaging(res.stagingId);
+    return { ok: true, stagingId: res.stagingId };
+  }
+  notifyUser('Desktop Capture Error', res?.error || 'Could not capture desktop frame.');
+  return { ok: false, error: res?.error || 'Failed' };
 }
 
-async function openRecorder(config = {}) {
+// --- Seamless Zero-Tab Screen / Tab / Area / Camera Recording ---
+async function startSeamlessRecording(config = {}, activeTab = null) {
+  const current = await getRecordingState();
+  if (current.active) {
+    notifyUser('Yasin Screenshot', 'A recording is already in progress. Stop it before starting a new one.');
+    return { ok: false, error: 'Recording already active' };
+  }
+
+  const tab = activeTab || (await getActiveTab());
+  const settings = await getSettings();
+  const mode = config.mode || settings.recordMode || 'desktop';
+  const quality = config.quality || settings.recordQuality || '1080p';
+  const fps = Number(config.fps || settings.recordFps || 30);
+  const format = config.format || settings.recordFormat || 'webm';
+  const mic = config.mic !== undefined ? Boolean(config.mic) : settings.recordMic !== false;
+  const systemAudio = config.systemAudio !== undefined ? Boolean(config.systemAudio) : settings.recordSystemAudio !== false;
+  const webcam = config.webcam !== undefined ? Boolean(config.webcam) : Boolean(settings.recordWebcam);
+  const countdown = config.countdown !== undefined ? Number(config.countdown) : Number(settings.recordCountdown ?? 3);
+  const liveToolbar = config.liveToolbar !== undefined ? Boolean(config.liveToolbar) : settings.showLiveToolbar !== false;
+
+  // Step 1: Custom Area mode — let user draw the exact region on the active webpage first!
+  if (mode === 'area' && !config.areaCrop) {
+    if (!tab || isRestrictedUrl(tab.url)) {
+      notifyUser('Yasin Screenshot', 'Custom Area recording requires a normal webpage. Switching to Desktop picker.');
+      return startSeamlessRecording({ ...config, mode: 'desktop' }, tab);
+    }
+    pendingAreaRecordConfig = { mode: 'area', quality, fps, format, mic, systemAudio, webcam, countdown, liveToolbar };
+    await ensureContentScript(tab.id);
+    await chrome.tabs.sendMessage(tab.id, { action: 'START_AREA_RECORD_SELECT' });
+    return { ok: true, awaitingArea: true };
+  }
+
+  // Step 2: Acquire streamId cleanly with ZERO new tab/window
+  let streamId = '';
+  let sourceType = mode === 'tab' || mode === 'area' ? 'tab' : 'desktop';
+
+  if (mode === 'tab' || mode === 'area') {
+    if (!tab || isRestrictedUrl(tab.url)) {
+      notifyUser('Yasin Screenshot', 'Cannot capture internal Chrome pages directly. Choose a screen or window instead.');
+      return startSeamlessRecording({ ...config, mode: 'desktop' }, tab);
+    }
+    try {
+      streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
+    } catch {
+      // Fallback to native desktopCapture picker (still zero new tabs!)
+      const pick = await chooseDesktopMediaAsync(['tab', 'window', 'screen', 'audio'], tab);
+      streamId = pick.streamId;
+      sourceType = 'desktop';
+    }
+  } else if (mode === 'desktop') {
+    if (!tab) {
+      return openRecorderStudio({ ...config, mode: 'desktop' });
+    }
+    const sources = systemAudio ? ['screen', 'window', 'tab', 'audio'] : ['screen', 'window', 'tab'];
+    const pick = await chooseDesktopMediaAsync(sources, tab);
+    streamId = pick.streamId;
+    sourceType = 'desktop';
+  }
+
+  if (mode !== 'camera' && !streamId) {
+    return { ok: false, cancelled: true };
+  }
+
+  // Step 3: Run visual countdown right on the active webpage (zero new tab!)
+  if (countdown > 0 && tab && !isRestrictedUrl(tab.url)) {
+    try {
+      await ensureContentScript(tab.id);
+      const cd = await chrome.tabs.sendMessage(tab.id, {
+        action: 'START_COUNTDOWN',
+        seconds: countdown,
+        label: 'Recording starts in'
+      });
+      if (cd && cd.cancelled) {
+        return { ok: false, cancelled: true };
+      }
+      await new Promise((r) => setTimeout(r, 120));
+    } catch {
+      // Proceed if content script unavailable
+    }
+  }
+
+  // Step 4: Start invisible Offscreen MediaRecorder
+  await ensureOffscreenDocument();
+  const titlePrefix = mode === 'tab' ? (tab?.title || 'Tab Recording') : (mode === 'area' ? 'Area Recording' : (mode === 'camera' ? 'Camera Recording' : 'Screen Recording'));
+  const offRes = await chrome.runtime.sendMessage({
+    target: 'offscreen',
+    action: 'OFFSCREEN_START_RECORDING',
+    config: {
+      mode,
+      sourceType,
+      streamId,
+      quality,
+      fps,
+      format,
+      mic,
+      systemAudio,
+      webcam,
+      webcamShape: settings.webcamShape || 'circle',
+      webcamSize: settings.webcamSize || 'medium',
+      webcamPosition: settings.webcamPosition || 'bottom-left',
+      webcamMirror: settings.webcamMirror !== false,
+      areaCrop: config.areaCrop || null,
+      title: `${titlePrefix} (${new Date().toLocaleTimeString()})`
+    }
+  });
+
+  if (!offRes || !offRes.ok) {
+    await closeOffscreenDocument();
+    if (mode === 'camera') {
+      // Camera-only first-time permission grant fallback
+      notifyUser('Camera Permission Needed', 'Opening Recorder Studio once so Chrome can request camera access.');
+      return openRecorderStudio({ ...config, mode: 'camera' });
+    }
+    notifyUser('Recording Error', offRes?.error || 'Could not start local recording.');
+    return { ok: false, error: offRes?.error || 'Failed to start recording' };
+  }
+
+  const newState = await setRecordingState({
+    active: true,
+    paused: false,
+    muted: false,
+    startedAt: offRes.startedAt || Date.now(),
+    pausedAt: 0,
+    pausedAccumMs: 0,
+    engine: 'offscreen',
+    recorderTabId: null,
+    targetTabId: tab?.id || null,
+    mode,
+    showLiveToolbar: liveToolbar
+  });
+
+  // Inject floating draggable Recording HUD right on the active webpage!
+  if (tab && !isRestrictedUrl(tab.url)) {
+    await injectHudOnTab(tab.id, newState);
+  }
+
+  if (offRes.warnings && offRes.warnings.length > 0) {
+    notifyUser('Recording Started', offRes.warnings[0]);
+  }
+
+  return { ok: true, startedAt: newState.startedAt };
+}
+
+// Optional Full Studio Mode (dedicated tab for device pre-flight testing)
+async function openRecorderStudio(config = {}) {
   const params = new URLSearchParams();
   params.set('mode', config.mode || 'desktop');
+  if (config.delay) params.set('delay', String(config.delay));
   if (config.quality) params.set('quality', config.quality);
   if (config.fps) params.set('fps', String(config.fps));
   if (config.format) params.set('format', config.format);
@@ -429,7 +738,6 @@ async function openRecorder(config = {}) {
   if (config.webcam !== undefined) params.set('webcam', config.webcam ? '1' : '0');
   if (config.countdown !== undefined) params.set('countdown', String(config.countdown));
   if (config.liveToolbar !== undefined) params.set('liveToolbar', config.liveToolbar ? '1' : '0');
-  if (config.autostart) params.set('autostart', '1');
   if (config.sourceTabId) params.set('sourceTabId', String(config.sourceTabId));
 
   const url = chrome.runtime.getURL(`recorder/recorder.html?${params.toString()}`);
@@ -437,7 +745,7 @@ async function openRecorder(config = {}) {
   return { ok: true, tabId: created.id };
 }
 
-// --- Badge Management for Recording ---
+// --- Badge Management ---
 function updateRecordingBadge(active, paused = false) {
   try {
     if (!active) {
@@ -468,7 +776,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       await captureAfterDelay(activeTab);
       break;
     case 'yasin-record':
-      await openRecorder({ mode: 'desktop', sourceTabId: activeTab?.id });
+      await startSeamlessRecording({ mode: 'desktop' }, activeTab);
       break;
     case 'yasin-library':
       await chrome.tabs.create({ url: chrome.runtime.getURL('library/library.html') });
@@ -490,21 +798,24 @@ chrome.commands.onCommand.addListener(async (command) => {
       await startAreaSelection(tab);
       break;
     case 'open-recorder':
-      await openRecorder({ mode: 'desktop', sourceTabId: tab?.id });
+      await startSeamlessRecording({ mode: 'desktop' }, tab);
       break;
   }
 });
 
-// --- Cleanup Recording State if Recorder Tab Closes ---
+// --- Cleanup if legacy Studio Recorder Tab Closes ---
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const state = await getRecordingState();
-  if (state.active && state.recorderTabId === tabId) {
+  if (state.active && state.engine === 'tab' && state.recorderTabId === tabId) {
     await setRecordingState({ ...DEFAULT_RECORDING_STATE });
+    await removeHudFromAllTabs();
   }
 });
 
 // --- Central Message Router ---
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.target === 'offscreen') return false;
+
   (async () => {
     try {
       switch (msg.action) {
@@ -529,7 +840,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
         }
         case 'CAPTURE_DESKTOP_SCREENSHOT': {
-          sendResponse(await openDesktopScreenshot(msg.delaySeconds || 0));
+          const tab = await getActiveTab();
+          sendResponse(await captureDesktopScreenshotSeamless(msg.delaySeconds || 0, tab));
           break;
         }
         case 'AREA_SELECTED': {
@@ -555,6 +867,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: true, stagingId });
           break;
         }
+        case 'AREA_RECORD_SELECTED': {
+          const tab = sender.tab || (await getActiveTab());
+          const cfg = { ...(pendingAreaRecordConfig || {}), mode: 'area', areaCrop: msg.areaCrop };
+          pendingAreaRecordConfig = null;
+          sendResponse(await startSeamlessRecording(cfg, tab));
+          break;
+        }
         case 'DOWNLOAD_DATA_URL': {
           const settings = await getSettings();
           const filename = msg.filename || buildFilename(settings.filenameTemplate, msg.ext || 'png', msg.meta || {});
@@ -567,14 +886,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
         }
         case 'OPEN_EDITOR_LOCAL_IMAGE': {
-          const url = chrome.runtime.getURL('editor/editor.html?mode=local');
-          await chrome.tabs.create({ url });
+          await chrome.tabs.create({ url: chrome.runtime.getURL('editor/editor.html?mode=local') });
           sendResponse({ ok: true });
           break;
         }
         case 'OPEN_EDITOR_CLIPBOARD': {
-          const url = chrome.runtime.getURL('editor/editor.html?mode=clipboard');
-          await chrome.tabs.create({ url });
+          await chrome.tabs.create({ url: chrome.runtime.getURL('editor/editor.html?mode=clipboard') });
           sendResponse({ ok: true });
           break;
         }
@@ -586,16 +903,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'START_RECORDING': {
           const activeTab = await getActiveTab();
-          const res = await openRecorder({
-            ...(msg.config || {}),
-            sourceTabId: activeTab?.id
-          });
-          sendResponse(res);
+          sendResponse(await startSeamlessRecording(msg.config || {}, activeTab));
+          break;
+        }
+        case 'OPEN_RECORDER_STUDIO': {
+          const activeTab = await getActiveTab();
+          sendResponse(await openRecorderStudio({ ...(msg.config || {}), sourceTabId: activeTab?.id }));
+          break;
+        }
+        case 'OFFSCREEN_RECORDING_ENDED': {
+          await setRecordingState({ ...DEFAULT_RECORDING_STATE });
+          await removeHudFromAllTabs();
+          await closeOffscreenDocument();
+          if (!msg.discarded && msg.captureId) {
+            await chrome.tabs.create({
+              url: chrome.runtime.getURL(`video_editor/video_editor.html?id=${encodeURIComponent(msg.captureId)}`)
+            });
+          } else if (msg.discarded) {
+            notifyUser('Yasin Screenshot', 'Recording discarded.');
+          }
+          sendResponse({ ok: true });
           break;
         }
         case 'RECORDING_STATE_UPDATE': {
           const updated = await setRecordingState({
             ...(msg.state || {}),
+            engine: 'tab',
             recorderTabId: sender.tab ? sender.tab.id : memoryRecordingState.recorderTabId
           });
           sendResponse({ ok: true, state: updated });
@@ -608,7 +941,36 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'CONTROL_RECORDING': {
           const state = await getRecordingState();
-          if (state.recorderTabId) {
+          if (!state.active) {
+            sendResponse({ ok: false, error: 'No active recording' });
+            break;
+          }
+
+          if (state.engine === 'offscreen') {
+            const res = await chrome.runtime.sendMessage({
+              target: 'offscreen',
+              action: 'OFFSCREEN_CONTROL',
+              command: msg.command
+            });
+
+            if (msg.command === 'TOGGLE_PAUSE' && res?.ok) {
+              const patch = { paused: Boolean(res.paused) };
+              if (res.paused) {
+                patch.pausedAt = Date.now();
+              } else if (state.pausedAt > 0) {
+                patch.pausedAccumMs = (state.pausedAccumMs || 0) + (Date.now() - state.pausedAt);
+                patch.pausedAt = 0;
+              }
+              const updated = await setRecordingState(patch);
+              await broadcastHudState(updated);
+            } else if (msg.command === 'TOGGLE_MUTE' && res?.ok) {
+              const updated = await setRecordingState({ muted: Boolean(res.muted) });
+              await broadcastHudState(updated);
+            } else if (msg.command === 'TAKE_SNAPSHOT' && res?.ok && res.stagingId) {
+              await openEditorWithStaging(res.stagingId);
+            }
+            sendResponse(res || { ok: true });
+          } else if (state.recorderTabId) {
             try {
               await chrome.tabs.sendMessage(state.recorderTabId, {
                 action: 'RECORDER_COMMAND',
@@ -620,38 +982,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               sendResponse({ ok: false, error: e.message });
             }
           } else {
-            sendResponse({ ok: false, error: 'No active recorder tab' });
+            sendResponse({ ok: false, error: 'No active recorder' });
           }
           break;
         }
         case 'INJECT_LIVE_TOOLBAR': {
           const targetId = msg.tabId;
-          if (targetId) {
-            try {
-              const t = await chrome.tabs.get(targetId);
-              if (t && !isRestrictedUrl(t.url)) {
-                await ensureContentScript(targetId);
-                await chrome.tabs.sendMessage(targetId, {
-                  action: 'SHOW_LIVE_RECORD_TOOLBAR',
-                  config: msg.config || {}
-                });
-              }
-            } catch {
-              // Tab may not allow injection
-            }
-          }
+          const state = await getRecordingState();
+          if (targetId) await injectHudOnTab(targetId, state);
           sendResponse({ ok: true });
           break;
         }
         case 'REMOVE_LIVE_TOOLBAR': {
-          const targetId = msg.tabId;
-          if (targetId) {
-            try {
-              await chrome.tabs.sendMessage(targetId, { action: 'HIDE_LIVE_RECORD_TOOLBAR' });
-            } catch {
-              // Ignore
-            }
-          }
+          await removeHudFromAllTabs();
           sendResponse({ ok: true });
           break;
         }

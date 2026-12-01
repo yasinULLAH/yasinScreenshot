@@ -1485,7 +1485,7 @@ function showSaveBanner(result) {
   $('save-path-banner').classList.remove('hidden');
 }
 
-async function saveBlobWithFolderPrompt({ blob, filename, category, title, mime, forceAsk, qualityLabel }) {
+async function saveBlobWithFolderPrompt({ blob, filename, category, title, mime, forceAsk, isAuto = false, qualityLabel }) {
   let res = await saveFileToDestination({
     blob,
     baseFilename: filename,
@@ -1494,9 +1494,10 @@ async function saveBlobWithFolderPrompt({ blob, filename, category, title, mime,
     captureId: captureMeta.id || null,
     title,
     mimeType: mime,
-    forceAsk
+    forceAsk,
+    allowFallback: isAuto
   });
-  if (res.needsPermission) {
+  if (res.needsPermission && !isAuto) {
     const ok = await showConfirmDialog({
       title: 'Folder Write Access Needed',
       message: `Chrome requires a quick confirmation to write "${filename}" directly into your linked PC folder "${res.folderName || 'Custom Folder'}".`,
@@ -1536,7 +1537,7 @@ async function saveBlobWithFolderPrompt({ blob, filename, category, title, mime,
   }
 }
 
-async function exportImage(format, { forceAsk = false } = {}) {
+async function exportImage(format, { forceAsk = false, isAuto = false } = {}) {
   if (baseCanvas.width === 0) return;
   try {
     if (!forceAsk && settings?.saveMode === 'custom_folder') {
@@ -1563,7 +1564,8 @@ async function exportImage(format, { forceAsk = false } = {}) {
         category: 'pdf',
         title,
         mime: 'application/pdf',
-        forceAsk
+        forceAsk,
+        isAuto
       });
       return;
     }
@@ -1595,6 +1597,7 @@ async function exportImage(format, { forceAsk = false } = {}) {
       title,
       mime,
       forceAsk,
+      isAuto,
       qualityLabel: preset.label
     });
   } catch (err) {
@@ -2099,7 +2102,7 @@ async function init() {
         copyToClipboard();
       }
       if (settings.autoDownloadScreenshot) {
-        await exportImage(settings.imageFormat === 'jpeg' ? 'jpg' : (settings.imageFormat || 'png'));
+        await exportImage(settings.imageFormat === 'jpeg' ? 'jpg' : (settings.imageFormat || 'png'), { isAuto: true });
       }
     } else {
       $('empty-dropzone').classList.remove('hidden');

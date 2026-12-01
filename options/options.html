@@ -372,14 +372,21 @@
         <div class="setting-row">
           <div>
             <strong>Where Local Exports Are Saved</strong>
-            <p>Choose between a subfolder in Chrome Downloads, asking every time, or linking any folder on your PC.</p>
+            <p>Choose between a subfolder in Chrome Downloads or linking any folder on your PC.</p>
           </div>
           <select id="opt-save-mode">
             <option value="downloads">Chrome Downloads Subfolder (Default)</option>
-            <option value="ask">Ask Every Time (Save As Dialog)</option>
             <option value="custom_folder">Custom PC Folder (Any Drive/Path)</option>
           </select>
         </div>
+
+        <label class="setting-row toggle">
+          <div>
+            <strong>Auto Show "Save As" Dialog Box</strong>
+            <p>Ask where to save every file with the browser Save As dialog instead of saving silently to your folder (Disabled by default).</p>
+          </div>
+          <input type="checkbox" id="opt-show-save-as">
+        </label>
 
         <div class="setting-row">
           <div>

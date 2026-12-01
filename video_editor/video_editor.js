@@ -68,7 +68,7 @@ function updateSaveLocationDisplay(result = null) {
   if (result) lastSavedResult = result;
 }
 
-async function saveVideoBlobSafely({ blob, filename, category, title, mimeType, forceAsk = false }) {
+async function saveVideoBlobSafely({ blob, filename, category, title, mimeType, forceAsk = false, isAuto = false }) {
   let res = await saveFileToDestination({
     blob,
     baseFilename: filename,
@@ -77,9 +77,10 @@ async function saveVideoBlobSafely({ blob, filename, category, title, mimeType, 
     captureId: record?.id || null,
     title,
     mimeType,
-    forceAsk
+    forceAsk,
+    allowFallback: isAuto
   });
-  if (res.needsPermission) {
+  if (res.needsPermission && !isAuto) {
     const ok = await showConfirmDialog({
       title: 'Folder Write Access Needed',
       message: `Allow Yasin Screenshot to save "${filename}" into your linked PC folder "${res.folderName || 'Custom Folder'}"?`,
@@ -688,7 +689,8 @@ async function init() {
         filename,
         category: 'video',
         title,
-        mimeType: record.mimeType || ''
+        mimeType: record.mimeType || '',
+        isAuto: true
       });
       if (res.ok) {
         record.lastSavedPath = res.fullPath;

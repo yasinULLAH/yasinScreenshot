@@ -49,13 +49,12 @@ function updateFilenamePreview(s) {
   });
   $('filename-preview').textContent = sample;
   if ($('save-path-preview')) {
-    const mode = s.saveMode || 'downloads';
-    if (mode === 'custom_folder' && s.customFolderName) {
-      const org = s.folderOrganization || 'type';
+    const mode = s.saveMode === 'ask' ? 'downloads' : (s.saveMode || 'downloads');
+    if (s.showSaveAsDialog === true || s.saveMode === 'ask') {
+      $('save-path-preview').textContent = `[Save As Dialog] → ${resolveRelativePath(s, sample, 'image')}`;
+    } else if (mode === 'custom_folder' && s.customFolderName) {
       const rel = resolveRelativePath({ ...s, downloadSubfolder: '' }, sample, 'image');
       $('save-path-preview').textContent = `${s.customFolderName}/${rel}`;
-    } else if (mode === 'ask') {
-      $('save-path-preview').textContent = `[Ask Every Time] → ${resolveRelativePath(s, sample, 'image')}`;
     } else {
       $('save-path-preview').textContent = `Downloads/${resolveRelativePath(s, sample, 'image')}`;
     }
@@ -237,7 +236,8 @@ function populateForm(s) {
   $('opt-datetime-fmt').value = s.dateTimeFormat;
   $('opt-filename-tpl').value = s.filenameTemplate;
 
-  $('opt-save-mode').value = s.saveMode || 'downloads';
+  $('opt-save-mode').value = s.saveMode === 'custom_folder' ? 'custom_folder' : 'downloads';
+  $('opt-show-save-as').checked = s.showSaveAsDialog === true || s.saveMode === 'ask';
   $('opt-dl-subfolder').value = s.downloadSubfolder ?? 'YasinScreenshot';
   $('opt-folder-org').value = s.folderOrganization || 'type';
   $('opt-auto-dl-rec').checked = s.autoDownloadRecording !== false;
@@ -337,6 +337,14 @@ async function init() {
       const st = await getCustomFolderStatus();
       if (!st.linked) showToast('Click "Choose PC Folder…" below to link a folder.');
       else if (st.permission !== 'granted') showToast('Click "Grant Access" below to enable writing to the linked folder.');
+    }
+  });
+  bind('opt-show-save-as', 'showSaveAsDialog', (v) => Boolean(v), async (checked, s) => {
+    if (!checked && s.saveMode === 'ask') {
+      settings = await saveSettings({ saveMode: 'downloads' });
+      updateFilenamePreview(settings);
+    } else {
+      updateFilenamePreview(s);
     }
   });
   bind('opt-dl-subfolder', 'downloadSubfolder', (v) => sanitizeSubfolder(v), (_v, s) => updateFilenamePreview(s));

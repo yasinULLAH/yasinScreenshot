@@ -10,7 +10,7 @@
  * - Custom Area video recording lets the user draw the exact region on the live page first.
  * - Floating Recording HUD stays synced across tabs via chrome.tabs.onActivated.
  */
-import { getSettings, buildFilename } from '../lib/settings.js';
+import { getSettings, buildFilename, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
 import { putStaging, saveCapture, pruneOldStaging } from '../lib/storage.js';
 
 const DEFAULT_RECORDING_STATE = {
@@ -360,25 +360,47 @@ async function safeCaptureVisibleTab(windowId, options = { format: 'png' }) {
   throw new Error('Failed to capture tab after retries');
 }
 
-async function convertDataUrlForQuickSave(dataUrl, format = 'png', quality = 92) {
+function clampCanvasScale(srcW, srcH, desiredScale) {
+  const MAX_DIM = 16000;
+  const MAX_AREA = 120000000;
+  let scale = Math.max(0.25, Number(desiredScale) || 1);
+  if (srcW * scale > MAX_DIM) scale = MAX_DIM / srcW;
+  if (srcH * scale > MAX_DIM) scale = Math.min(scale, MAX_DIM / srcH);
+  if (srcW * srcH * scale * scale > MAX_AREA) {
+    scale = Math.min(scale, Math.sqrt(MAX_AREA / (srcW * srcH)));
+  }
+  return Math.max(0.1, scale);
+}
+
+async function convertDataUrlForQuickSave(dataUrl, format = 'png', quality = 92, qualityPreset = 'normal') {
   const resp = await fetch(dataUrl);
   const srcBlob = await resp.blob();
   const ext = format === 'jpeg' ? 'jpg' : (format === 'webp' ? 'webp' : 'png');
   const mime = format === 'jpeg' ? 'image/jpeg' : (format === 'webp' ? 'image/webp' : 'image/png');
+  const preset = IMAGE_QUALITY_PRESETS[qualityPreset] || IMAGE_QUALITY_PRESETS.normal;
+  const desiredScale = preset.scale || 1;
+  const effQuality = qualityPreset === 'normal'
+    ? Math.min(1, Math.max(0.5, quality / 100))
+    : Math.min(1, Math.max(0.5, preset.quality));
 
-  if (mime === 'image/png' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
+  if ((mime === 'image/png' && desiredScale === 1) || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
     return { blob: srcBlob, dataUrl, ext: 'png', mime: 'image/png', width: 0, height: 0 };
   }
 
   const bmp = await createImageBitmap(srcBlob);
-  const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+  const effScale = clampCanvasScale(bmp.width, bmp.height, desiredScale);
+  const targetW = Math.max(1, Math.round(bmp.width * effScale));
+  const targetH = Math.max(1, Math.round(bmp.height * effScale));
+  const canvas = new OffscreenCanvas(targetW, targetH);
   const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   if (mime === 'image/jpeg') {
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, bmp.width, bmp.height);
+    ctx.fillRect(0, 0, targetW, targetH);
   }
-  ctx.drawImage(bmp, 0, 0);
-  const outBlob = await canvas.convertToBlob({ type: mime, quality: Math.min(1, Math.max(0.5, quality / 100)) });
+  ctx.drawImage(bmp, 0, 0, targetW, targetH);
+  const outBlob = await canvas.convertToBlob({ type: mime, quality: effQuality });
 
   const buf = await outBlob.arrayBuffer();
   const bytes = new Uint8Array(buf);
@@ -388,7 +410,7 @@ async function convertDataUrlForQuickSave(dataUrl, format = 'png', quality = 92)
     bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   const outDataUrl = `data:${mime};base64,${btoa(bin)}`;
-  return { blob: outBlob, dataUrl: outDataUrl, ext, mime, width: bmp.width, height: bmp.height };
+  return { blob: outBlob, dataUrl: outDataUrl, ext, mime, width: targetW, height: targetH };
 }
 
 // --- Capture Modes ---
@@ -406,7 +428,7 @@ async function captureVisiblePart(tab, opts = {}) {
   const dataUrl = await safeCaptureVisibleTab(tab.windowId, { format: 'png' });
 
   if (opts.quickDownload || (settings.skipAnnotating && !opts.forceEditor)) {
-    const converted = await convertDataUrlForQuickSave(dataUrl, settings.imageFormat, settings.imageQuality);
+    const converted = await convertDataUrlForQuickSave(dataUrl, settings.imageFormat, settings.imageQuality, settings.imageQualityPreset);
     const filename = buildFilename(settings.filenameTemplate, converted.ext, {
       title: tab.title,
       url: tab.url
@@ -521,11 +543,12 @@ async function captureFullPage(tab) {
         break;
       }
 
-      const waitMs = Math.max(460, Number(settings.scrollDelayMs) || 420);
+      const preset = IMAGE_QUALITY_PRESETS[settings.imageQualityPreset || 'normal'] || IMAGE_QUALITY_PRESETS.normal;
+      const waitMs = Math.max(460, Number(settings.scrollDelayMs) || 420, preset.scrollDelayMs || 480);
       await new Promise((r) => setTimeout(r, waitMs));
 
       await chrome.tabs.sendMessage(tab.id, { action: 'FULLPAGE_HIDE_UI', hidden: true });
-      await new Promise((r) => setTimeout(r, 70));
+      await new Promise((r) => setTimeout(r, 100));
 
       const dataUrl = await safeCaptureVisibleTab(tab.windowId, { format: 'png' });
 

@@ -8,7 +8,7 @@
  * Layer Ordering, Shift-Constraints, Arrow-Key Nudge, Ctrl+Scroll Zoom,
  * Export PNG/JPG/WebP/PDF/Clipboard/Print, Local IndexedDB Library.
  */
-import { getSettings, applyTheme, buildFilename, formatDateTime, BEAUTIFY_PRESETS } from '../lib/settings.js';
+import { getSettings, saveSettings, applyTheme, buildFilename, formatDateTime, BEAUTIFY_PRESETS, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
 import { takeStaging, getCapture, saveCapture } from '../lib/storage.js';
 import { canvasToPdfBlob } from '../lib/pdf_export.js';
 
@@ -201,27 +201,47 @@ async function loadFromImageUrl(dataUrl) {
   setBaseFromCanvas(tmp);
 }
 
+function clampExportScale(w, h, desiredScale) {
+  const MAX_DIM = 16000;
+  const MAX_AREA = 120000000;
+  let scale = Math.max(0.25, Number(desiredScale) || 1);
+  if (w * scale > MAX_DIM) scale = MAX_DIM / w;
+  if (h * scale > MAX_DIM) scale = Math.min(scale, MAX_DIM / h);
+  if (w * h * scale * scale > MAX_AREA) {
+    scale = Math.min(scale, Math.sqrt(MAX_AREA / (w * h)));
+  }
+  return Math.max(0.1, scale);
+}
+
 async function stitchFullPage(payload) {
   const { slices, totalHeight, dpr = 1 } = payload;
   if (!slices || slices.length === 0) return;
 
   const firstImg = await loadImageEl(slices[0].dataUrl);
   const actualScale = firstImg.width / Math.max(1, payload.viewportWidth || firstImg.width);
-  const scale = actualScale || dpr;
-  const outW = firstImg.width;
-  const outH = Math.max(firstImg.height, Math.round(totalHeight * scale));
+  const rawScale = actualScale || dpr;
+  const rawW = firstImg.width;
+  const rawH = Math.max(firstImg.height, Math.round(totalHeight * rawScale));
+  const downFactor = clampExportScale(rawW, rawH, 1);
+  const scale = rawScale * downFactor;
+  const outW = Math.max(1, Math.round(rawW * downFactor));
+  const outH = Math.max(Math.round(firstImg.height * downFactor), Math.round(totalHeight * scale));
 
   const stitched = document.createElement('canvas');
   stitched.width = outW;
   stitched.height = outH;
   const sCtx = stitched.getContext('2d');
+  sCtx.imageSmoothingEnabled = true;
+  sCtx.imageSmoothingQuality = 'high';
   sCtx.fillStyle = '#ffffff';
   sCtx.fillRect(0, 0, outW, outH);
 
   for (let i = 0; i < slices.length; i++) {
     const img = i === 0 ? firstImg : await loadImageEl(slices[i].dataUrl);
     const dy = Math.round((slices[i].y || 0) * scale);
-    sCtx.drawImage(img, 0, dy);
+    const drawW = Math.max(1, Math.round(img.width * downFactor));
+    const drawH = Math.max(1, Math.round(img.height * downFactor));
+    sCtx.drawImage(img, 0, dy, drawW, drawH);
   }
 
   setBaseFromCanvas(stitched);
@@ -680,9 +700,121 @@ function getBounds(ann) {
   }
 }
 
+function paintScene(c, forExport = false) {
+  const { pad, chromeH, bannerH } = getLayoutOffsets();
+  const { w, h } = getFinalDimensions();
+
+  const imgOffX = pad;
+  const imgOffY = pad + chromeH;
+
+  if (beautifyEnabled) {
+    const preset = BEAUTIFY_PRESETS[beautifyPreset] || BEAUTIFY_PRESETS.ocean;
+    const grad = c.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, preset.stops[0]);
+    grad.addColorStop(0.5, preset.stops[1]);
+    grad.addColorStop(1, preset.stops[2]);
+    c.fillStyle = grad;
+    c.fillRect(0, 0, w, h);
+
+    const cardH = chromeH + baseCanvas.height + bannerH;
+    c.save();
+    c.shadowColor = 'rgba(15, 23, 42, 0.36)';
+    c.shadowBlur = 32;
+    c.shadowOffsetY = 14;
+    drawRoundedRectPath(c, pad, pad, baseCanvas.width, cardH, beautifyRadius);
+    c.fillStyle = '#ffffff';
+    c.fill();
+    c.restore();
+
+    c.save();
+    drawRoundedRectPath(c, pad, pad, baseCanvas.width, cardH, beautifyRadius);
+    c.clip();
+
+    if (beautifyFrame) {
+      c.fillStyle = '#f1f5f9';
+      c.fillRect(pad, pad, baseCanvas.width, chromeH);
+      c.fillStyle = '#e2e8f0';
+      c.fillRect(pad, pad + chromeH - 1, baseCanvas.width, 1);
+
+      const dotColors = ['#ff5f56', '#ffbd2e', '#27c93f'];
+      dotColors.forEach((col, i) => {
+        c.beginPath();
+        c.arc(pad + 18 + i * 20, pad + chromeH / 2, 6, 0, Math.PI * 2);
+        c.fillStyle = col;
+        c.fill();
+      });
+
+      c.fillStyle = '#64748b';
+      c.font = '600 12px Inter, -apple-system, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const titleLabel = $('doc-title').value.trim() || captureMeta.title || 'Yasin Screenshot';
+      c.fillText(titleLabel, pad + baseCanvas.width / 2, pad + chromeH / 2, Math.max(80, baseCanvas.width - 160));
+      c.textAlign = 'left';
+    }
+  }
+
+  c.drawImage(baseCanvas, imgOffX, imgOffY);
+
+  for (const ann of annotations) {
+    drawAnnotation(c, ann, imgOffX, imgOffY);
+  }
+  if (activeDraft) {
+    drawAnnotation(c, activeDraft, imgOffX, imgOffY);
+  }
+
+  if (bannerEnabled) {
+    const by = imgOffY + baseCanvas.height;
+    c.fillStyle = '#0f172a';
+    c.fillRect(imgOffX, by, baseCanvas.width, bannerH);
+    c.fillStyle = '#e2e8f0';
+    c.font = '600 12.5px Inter, -apple-system, sans-serif';
+    c.textBaseline = 'middle';
+    const ts = formatDateTime(captureMeta.capturedAt || Date.now(), settings?.dateTimeFormat || 'YYYY-MM-DD HH:mm:ss');
+    const urlText = captureMeta.url || captureMeta.title || 'Local Capture';
+    c.fillText(`Yasin Screenshot  •  ${ts}  •  ${urlText}`, imgOffX + 14, by + bannerH / 2, baseCanvas.width - 28);
+  }
+
+  if (beautifyEnabled) {
+    c.restore();
+  }
+
+  if (!forExport) {
+    if (selectedId) {
+      const sel = annotations.find((a) => a.id === selectedId);
+      if (sel) {
+        const b = getBounds(sel);
+        c.save();
+        c.strokeStyle = '#2563eb';
+        c.lineWidth = 2;
+        c.setLineDash([5, 4]);
+        c.strokeRect(b.x + imgOffX - 2, b.y + imgOffY - 2, b.w + 4, b.h + 4);
+        c.setLineDash([]);
+        c.fillStyle = '#ffffff';
+        c.strokeStyle = '#2563eb';
+        c.fillRect(b.x + imgOffX + b.w - 4, b.y + imgOffY + b.h - 4, 10, 10);
+        c.strokeRect(b.x + imgOffX + b.w - 4, b.y + imgOffY + b.h - 4, 10, 10);
+        c.restore();
+      }
+    }
+
+    if (currentTool === 'crop' && cropRect && cropRect.w > 4 && cropRect.h > 4) {
+      c.save();
+      c.fillStyle = 'rgba(15, 23, 42, 0.5)';
+      c.beginPath();
+      c.rect(0, 0, w, h);
+      c.rect(cropRect.x + imgOffX, cropRect.y + imgOffY, cropRect.w, cropRect.h);
+      c.fill('evenodd');
+      c.strokeStyle = '#3b82f6';
+      c.lineWidth = 2;
+      c.strokeRect(cropRect.x + imgOffX, cropRect.y + imgOffY, cropRect.w, cropRect.h);
+      c.restore();
+    }
+  }
+}
+
 function render(forExport = false) {
   if (baseCanvas.width === 0 || baseCanvas.height === 0) return;
-  const { pad, chromeH, bannerH } = getLayoutOffsets();
   const { w, h } = getFinalDimensions();
 
   canvas.width = w;
@@ -692,119 +824,7 @@ function render(forExport = false) {
   $('img-dims-badge').textContent = `${w} × ${h} px`;
 
   ctx.clearRect(0, 0, w, h);
-
-  const imgOffX = pad;
-  const imgOffY = pad + chromeH;
-
-  // Beautify backdrop & macOS-style window frame
-  if (beautifyEnabled) {
-    const preset = BEAUTIFY_PRESETS[beautifyPreset] || BEAUTIFY_PRESETS.ocean;
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, preset.stops[0]);
-    grad.addColorStop(0.5, preset.stops[1]);
-    grad.addColorStop(1, preset.stops[2]);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    const cardH = chromeH + baseCanvas.height + bannerH;
-    ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.36)';
-    ctx.shadowBlur = 32;
-    ctx.shadowOffsetY = 14;
-    drawRoundedRectPath(ctx, pad, pad, baseCanvas.width, cardH, beautifyRadius);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    drawRoundedRectPath(ctx, pad, pad, baseCanvas.width, cardH, beautifyRadius);
-    ctx.clip();
-
-    if (beautifyFrame) {
-      ctx.fillStyle = '#f1f5f9';
-      ctx.fillRect(pad, pad, baseCanvas.width, chromeH);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(pad, pad + chromeH - 1, baseCanvas.width, 1);
-
-      const dotColors = ['#ff5f56', '#ffbd2e', '#27c93f'];
-      dotColors.forEach((col, i) => {
-        ctx.beginPath();
-        ctx.arc(pad + 18 + i * 20, pad + chromeH / 2, 6, 0, Math.PI * 2);
-        ctx.fillStyle = col;
-        ctx.fill();
-      });
-
-      ctx.fillStyle = '#64748b';
-      ctx.font = '600 12px Inter, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const titleLabel = $('doc-title').value.trim() || captureMeta.title || 'Yasin Screenshot';
-      ctx.fillText(titleLabel, pad + baseCanvas.width / 2, pad + chromeH / 2, Math.max(80, baseCanvas.width - 160));
-      ctx.textAlign = 'left';
-    }
-  }
-
-  // Base image
-  ctx.drawImage(baseCanvas, imgOffX, imgOffY);
-
-  // Annotations
-  for (const ann of annotations) {
-    drawAnnotation(ctx, ann, imgOffX, imgOffY);
-  }
-  if (activeDraft) {
-    drawAnnotation(ctx, activeDraft, imgOffX, imgOffY);
-  }
-
-  // Optional Timestamp & Page URL Banner
-  if (bannerEnabled) {
-    const by = imgOffY + baseCanvas.height;
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(imgOffX, by, baseCanvas.width, bannerH);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '600 12.5px Inter, -apple-system, sans-serif';
-    ctx.textBaseline = 'middle';
-    const ts = formatDateTime(captureMeta.capturedAt || Date.now(), settings?.dateTimeFormat || 'YYYY-MM-DD HH:mm:ss');
-    const urlText = captureMeta.url || captureMeta.title || 'Local Capture';
-    ctx.fillText(`Yasin Screenshot  •  ${ts}  •  ${urlText}`, imgOffX + 14, by + bannerH / 2, baseCanvas.width - 28);
-  }
-
-  if (beautifyEnabled) {
-    ctx.restore();
-  }
-
-  // Selection highlight & Crop box (never exported)
-  if (!forExport) {
-    if (selectedId) {
-      const sel = annotations.find((a) => a.id === selectedId);
-      if (sel) {
-        const b = getBounds(sel);
-        ctx.save();
-        ctx.strokeStyle = '#2563eb';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([5, 4]);
-        ctx.strokeRect(b.x + imgOffX - 2, b.y + imgOffY - 2, b.w + 4, b.h + 4);
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = '#2563eb';
-        ctx.fillRect(b.x + imgOffX + b.w - 4, b.y + imgOffY + b.h - 4, 10, 10);
-        ctx.strokeRect(b.x + imgOffX + b.w - 4, b.y + imgOffY + b.h - 4, 10, 10);
-        ctx.restore();
-      }
-    }
-
-    if (currentTool === 'crop' && cropRect && cropRect.w > 4 && cropRect.h > 4) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
-      ctx.beginPath();
-      ctx.rect(0, 0, w, h);
-      ctx.rect(cropRect.x + imgOffX, cropRect.y + imgOffY, cropRect.w, cropRect.h);
-      ctx.fill('evenodd');
-      ctx.strokeStyle = '#3b82f6';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(cropRect.x + imgOffX, cropRect.y + imgOffY, cropRect.w, cropRect.h);
-      ctx.restore();
-    }
-  }
+  paintScene(ctx, forExport);
 
   $('prop-selection-actions').classList.toggle('hidden', !selectedId);
 }
@@ -1397,13 +1417,54 @@ function fitToScreen() {
 }
 
 // --- Export & Local Library Save ---
-function renderCleanCanvas() {
-  render(true);
+function getActiveQualityPreset() {
+  const key = ($('export-quality-preset')?.value) || settings?.imageQualityPreset || 'normal';
+  return {
+    key,
+    ...(IMAGE_QUALITY_PRESETS[key] || IMAGE_QUALITY_PRESETS.normal)
+  };
+}
+
+function renderCleanCanvas(exportScale = 1) {
+  const { w, h } = getFinalDimensions();
+  const effScale = clampExportScale(w, h, exportScale);
+  const outW = Math.max(1, Math.round(w * effScale));
+  const outH = Math.max(1, Math.round(h * effScale));
+  const hasBlur = annotations.some((a) => a.type === 'blur');
+
+  if (Math.abs(effScale - 1) < 0.001) {
+    render(true);
+    const out = document.createElement('canvas');
+    out.width = canvas.width;
+    out.height = canvas.height;
+    out.getContext('2d').drawImage(canvas, 0, 0);
+    render(false);
+    return out;
+  }
+
+  if (hasBlur) {
+    render(true);
+    const out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
+    const oCtx = out.getContext('2d');
+    oCtx.imageSmoothingEnabled = true;
+    oCtx.imageSmoothingQuality = 'high';
+    oCtx.drawImage(canvas, 0, 0, outW, outH);
+    render(false);
+    return out;
+  }
+
   const out = document.createElement('canvas');
-  out.width = canvas.width;
-  out.height = canvas.height;
-  out.getContext('2d').drawImage(canvas, 0, 0);
-  render(false);
+  out.width = outW;
+  out.height = outH;
+  const oCtx = out.getContext('2d');
+  oCtx.imageSmoothingEnabled = true;
+  oCtx.imageSmoothingQuality = 'high';
+  oCtx.save();
+  oCtx.scale(effScale, effScale);
+  paintScene(oCtx, true);
+  oCtx.restore();
   return out;
 }
 
@@ -1420,9 +1481,12 @@ function triggerBlobDownload(blob, filename) {
 
 async function exportImage(format) {
   if (baseCanvas.width === 0) return;
-  const out = renderCleanCanvas();
+  const preset = getActiveQualityPreset();
+  const out = renderCleanCanvas(preset.scale);
   const title = $('doc-title').value.trim() || captureMeta.title;
-  const quality = (settings?.imageQuality || 92) / 100;
+  const quality = preset.key === 'normal'
+    ? Math.min(1, Math.max(0.5, (settings?.imageQuality || 92) / 100))
+    : Math.min(1, Math.max(0.5, preset.quality));
 
   if (format === 'pdf') {
     const blob = canvasToPdfBlob(out, { mode: settings?.pdfMode || 'auto', quality });
@@ -1450,7 +1514,7 @@ async function exportImage(format) {
     if (!blob) return;
     const filename = buildFilename(settings?.filenameTemplate, ext, { title, url: captureMeta.url });
     triggerBlobDownload(blob, filename);
-    showToast(`Downloaded ${filename}`);
+    showToast(`Downloaded ${filename} (${preset.label})`);
   }, mime, quality);
 }
 
@@ -1725,6 +1789,17 @@ function bindUI() {
 
   // Exports
   $('btn-copy').addEventListener('click', copyToClipboard);
+  $('export-quality-preset').addEventListener('change', async (e) => {
+    const key = e.target.value;
+    const preset = IMAGE_QUALITY_PRESETS[key] || IMAGE_QUALITY_PRESETS.normal;
+    const pct = Math.round(preset.quality * 100);
+    if (settings) {
+      settings.imageQualityPreset = key;
+      settings.imageQuality = pct;
+    }
+    await saveSettings({ imageQualityPreset: key, imageQuality: pct });
+    showToast(`Export quality: ${preset.label}`);
+  });
   $('btn-dl-png').addEventListener('click', () => exportImage('png'));
   $('btn-dl-jpg').addEventListener('click', () => exportImage('jpg'));
   $('btn-dl-webp').addEventListener('click', () => exportImage('webp'));
@@ -1873,6 +1948,7 @@ async function init() {
   beautifyRadius = settings.beautifyRadius ?? 14;
   beautifyFrame = settings.beautifyWindowFrame !== false;
   bannerEnabled = Boolean(settings.addTimestampUrl);
+  $('export-quality-preset').value = settings.imageQualityPreset || 'normal';
   $('btn-stamp-banner').classList.toggle('btn-primary', bannerEnabled);
   bindUI();
   syncBeautifyUI();

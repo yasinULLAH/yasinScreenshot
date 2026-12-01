@@ -3,7 +3,7 @@
  * Seamless Zero-Tab recording dispatch, restricted-page detection, full active-recording controls,
  * and Recent Captures quick-strip.
  */
-import { getSettings, saveSettings, applyTheme, formatDuration } from '../lib/settings.js';
+import { getSettings, saveSettings, applyTheme, formatDuration, IMAGE_QUALITY_PRESETS } from '../lib/settings.js';
 import { getStorageStats, listCaptures } from '../lib/storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -115,6 +115,7 @@ async function init() {
 
   // Populate Capture controls
   $('sel-delay-sec').value = String(currentSettings.delaySeconds || 3);
+  $('sel-image-quality-preset').value = currentSettings.imageQualityPreset || 'normal';
   $('chk-skip-annotate').checked = Boolean(currentSettings.skipAnnotating);
   $('chk-timestamp-url').checked = Boolean(currentSettings.addTimestampUrl);
 
@@ -260,6 +261,15 @@ function bindEvents() {
 
   $('act-clipboard-img').addEventListener('click', () => {
     dispatchAndClose({ action: 'OPEN_EDITOR_CLIPBOARD' });
+  });
+
+  $('sel-image-quality-preset').addEventListener('change', async (e) => {
+    const presetKey = e.target.value;
+    const preset = IMAGE_QUALITY_PRESETS[presetKey] || IMAGE_QUALITY_PRESETS.normal;
+    currentSettings = await saveSettings({
+      imageQualityPreset: presetKey,
+      imageQuality: Math.round(preset.quality * 100)
+    });
   });
 
   $('chk-skip-annotate').addEventListener('change', async (e) => {

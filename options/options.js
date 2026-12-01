@@ -8,7 +8,8 @@ import {
   applyTheme,
   buildFilename,
   formatBytes,
-  showConfirmDialog
+  showConfirmDialog,
+  IMAGE_QUALITY_PRESETS
 } from '../lib/settings.js';
 import { getStorageStats, clearAllCaptures } from '../lib/storage.js';
 
@@ -39,6 +40,7 @@ function populateForm(s) {
   $('opt-auto-save').checked = Boolean(s.autoSaveToLibrary);
 
   $('opt-image-format').value = s.imageFormat;
+  $('opt-image-quality-preset').value = s.imageQualityPreset || 'normal';
   $('opt-image-quality').value = String(s.imageQuality);
   $('val-img-quality').textContent = String(s.imageQuality);
   $('opt-pdf-mode').value = s.pdfMode || 'auto';
@@ -113,6 +115,13 @@ async function init() {
   bind('opt-auto-save', 'autoSaveToLibrary');
 
   bind('opt-image-format', 'imageFormat', (v) => v, (_v, s) => updateFilenamePreview(s));
+  bind('opt-image-quality-preset', 'imageQualityPreset', (v) => v, async (val) => {
+    const preset = IMAGE_QUALITY_PRESETS[val] || IMAGE_QUALITY_PRESETS.normal;
+    const pct = Math.round(preset.quality * 100);
+    $('opt-image-quality').value = String(pct);
+    $('val-img-quality').textContent = String(pct);
+    settings = await saveSettings({ imageQuality: pct });
+  });
   bind('opt-image-quality', 'imageQuality', Number, (val) => { $('val-img-quality').textContent = String(val); });
   bind('opt-pdf-mode', 'pdfMode');
   bind('opt-auto-dl', 'autoDownloadScreenshot');

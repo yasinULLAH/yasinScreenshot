@@ -34,6 +34,8 @@ let mediaRecorder = null;
 let recordedChunks = [];
 let totalRecordedBytes = 0;
 let compositeRaf = null;
+let compositeWorker = null;
+let compositeTimer = null;
 let meterRaf = null;
 let timerInterval = null;
 let startTime = 0;
@@ -74,6 +76,7 @@ function syncAreaSliders() {
 
 function updateModeVisibility() {
   $('area-crop-card').classList.toggle('hidden', selectedMode !== 'area');
+  $('tab-scope-row').classList.toggle('hidden', selectedMode !== 'tab');
   document.querySelectorAll('#mode-pills .pill').forEach((p) => {
     p.classList.toggle('active', p.dataset.mode === selectedMode);
   });
@@ -291,8 +294,9 @@ async function acquireDisplayStream(resPreset, fps, wantSysAudio, desktopPick = 
     },
     audio: wantSysAudio
   };
+  const tabScope = $('cfg-tab-scope').value || 'tab-only';
   if (selectedMode === 'tab') {
-    displayConstraints.preferCurrentTab = false;
+    displayConstraints.preferCurrentTab = tabScope !== 'tab-and-dialogs';
   }
   return navigator.mediaDevices.getDisplayMedia(displayConstraints);
 }
@@ -446,7 +450,6 @@ async function startRecording(desktopPick = null) {
         pCtx.restore();
       }
 
-      // Webcam Picture-in-Picture overlay
       if (screenVideo && camVideo && camVideo.readyState >= 2) {
         const sizeRatio = WEBCAM_SIZE_RATIO[$('cfg-cam-size').value] || 0.24;
         const pipSize = Math.round(Math.min(previewCanvas.width, previewCanvas.height) * sizeRatio);
@@ -497,12 +500,29 @@ async function startRecording(desktopPick = null) {
         pCtx.stroke();
         pCtx.restore();
       }
-
-      compositeRaf = requestAnimationFrame(drawFrame);
     }
+
+    const needsCanvas = selectedMode === 'area' || (Boolean(screenVideo) && Boolean(camVideo)) || (selectedMode === 'camera' && $('cfg-cam-mirror').checked);
     drawFrame();
 
-    // 3) Cancellable Countdown
+    if (needsCanvas) {
+      const intervalMs = Math.max(16, Math.round(1000 / fps));
+      try {
+        compositeWorker = new Worker(chrome.runtime.getURL('recorder/timer_worker.js'));
+        compositeWorker.onmessage = () => drawFrame();
+        compositeWorker.postMessage({ cmd: 'start', intervalMs });
+      } catch {
+        compositeTimer = setInterval(drawFrame, intervalMs);
+      }
+    } else {
+      const previewLoop = () => {
+        if (!isRecording && !screenVideo && !camVideo) return;
+        drawFrame();
+        compositeRaf = requestAnimationFrame(previewLoop);
+      };
+      compositeRaf = requestAnimationFrame(previewLoop);
+    }
+
     if (countdown > 0) {
       const proceed = await runCountdown(countdown);
       if (!proceed) {
@@ -513,9 +533,17 @@ async function startRecording(desktopPick = null) {
       }
     }
 
-    // 4) Mix Audio Streams (System/Tab + Microphone) via AudioContext
-    const canvasStream = previewCanvas.captureStream(fps);
-    const combinedTracks = [...canvasStream.getVideoTracks()];
+    const combinedTracks = [];
+    if (needsCanvas) {
+      const canvasStream = previewCanvas.captureStream(fps);
+      canvasStream.getVideoTracks().forEach((t) => combinedTracks.push(t));
+    } else {
+      const src = screenStream || camStream;
+      if (!src || src.getVideoTracks().length === 0) {
+        throw new Error('No video track available to record.');
+      }
+      src.getVideoTracks().forEach((t) => combinedTracks.push(t));
+    }
 
     const hasSysTrack = screenStream && screenStream.getAudioTracks().length > 0;
     const hasMicTrack = micStream && micStream.getAudioTracks().length > 0;
@@ -592,7 +620,9 @@ async function startRecording(desktopPick = null) {
             pausedDuration += Date.now() - pauseStartedAt;
           }
           const durationSec = Math.max(1, Math.round((Date.now() - startTime - pausedDuration) / 1000));
-          const thumbDataUrl = previewCanvas.toDataURL('image/jpeg', 0.74);
+          const thumbDataUrl = captureRecorderFrameDataUrl('image/jpeg', 0.74);
+          const outW = needsCanvas ? previewCanvas.width : (screenVideo?.videoWidth || camVideo?.videoWidth || previewCanvas.width);
+          const outH = needsCanvas ? previewCanvas.height : (screenVideo?.videoHeight || camVideo?.videoHeight || previewCanvas.height);
           cleanupStreams(true);
 
           if (discardFlag || recordedChunks.length === 0) {
@@ -607,8 +637,8 @@ async function startRecording(desktopPick = null) {
             title: `Screen Recording ${new Date().toLocaleTimeString()}`,
             url: 'Local Recording',
             createdAt: Date.now(),
-            width: previewCanvas.width,
-            height: previewCanvas.height,
+            width: outW,
+            height: outH,
             duration: durationSec,
             mimeType: activeMime,
             blob,
@@ -730,9 +760,31 @@ function toggleMute() {
   }).catch(() => {});
 }
 
+function captureRecorderFrameDataUrl(mime = 'image/jpeg', quality = 0.74, maxDim = 480) {
+  try {
+    const v = screenVideo || camVideo;
+    if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+      const c = document.createElement('canvas');
+      const s = maxDim ? Math.min(1, maxDim / Math.max(v.videoWidth, v.videoHeight)) : 1;
+      c.width = Math.max(1, Math.round(v.videoWidth * s));
+      c.height = Math.max(1, Math.round(v.videoHeight * s));
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      return c.toDataURL(mime, quality);
+    }
+    if (previewCanvas.width > 0 && previewCanvas.height > 0) {
+      return previewCanvas.toDataURL(mime, quality);
+    }
+  } catch {}
+  return '';
+}
+
 async function takeSnapshot() {
   if (!isRecording) return;
-  const dataUrl = previewCanvas.toDataURL('image/png');
+  const dataUrl = captureRecorderFrameDataUrl('image/png', 1, 0);
+  if (!dataUrl) {
+    showToast('No video frame ready.');
+    return;
+  }
   const stagingId = await putStaging({
     kind: 'single-image',
     dataUrl,
@@ -757,9 +809,27 @@ function stopRecording(discard = false) {
 function cleanupStreams(notifySW = true) {
   isRecording = false;
   isPaused = false;
-  if (compositeRaf) cancelAnimationFrame(compositeRaf);
-  if (meterRaf) cancelAnimationFrame(meterRaf);
-  if (timerInterval) clearInterval(timerInterval);
+  if (compositeRaf) {
+    cancelAnimationFrame(compositeRaf);
+    compositeRaf = null;
+  }
+  if (compositeWorker) {
+    compositeWorker.postMessage({ cmd: 'stop' });
+    compositeWorker.terminate();
+    compositeWorker = null;
+  }
+  if (compositeTimer) {
+    clearInterval(compositeTimer);
+    compositeTimer = null;
+  }
+  if (meterRaf) {
+    cancelAnimationFrame(meterRaf);
+    meterRaf = null;
+  }
+  if (timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
+  }
   [screenStream, camStream, micStream].forEach((s) => {
     if (s) s.getTracks().forEach((t) => t.stop());
   });
@@ -848,6 +918,7 @@ async function init() {
     updateModeVisibility();
     syncAreaSliders();
 
+    $('cfg-tab-scope').value = params.get('tabScope') || settings.recordTabScope || 'tab-only';
     $('cfg-quality').value = params.get('quality') || settings.recordQuality || '1080p';
     $('cfg-fps').value = params.get('fps') || String(settings.recordFps || 30);
     $('cfg-format').value = params.get('format') || settings.recordFormat || 'webm';

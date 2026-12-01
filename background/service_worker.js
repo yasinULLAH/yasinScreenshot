@@ -324,7 +324,10 @@ async function broadcastHudState(state) {
 // Keep HUD synced when user switches tabs during active offscreen recording
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   const state = await getRecordingState();
-  if (state.active && state.engine === 'offscreen') {
+  if (!state.active) return;
+  if (state.engine === 'offscreen') {
+    await injectHudOnTab(tabId, state);
+  } else if (state.engine === 'tab' && state.showLiveToolbar !== false && tabId !== state.recorderTabId) {
     await injectHudOnTab(tabId, state);
   }
 });
@@ -568,10 +571,10 @@ async function captureFullPage(tab) {
   return { ok: true, stagingId, sliceCount: slices.length };
 }
 
-async function startDesktopViaRecorderTab(config = {}, activeTab = null, isScreenshot = false) {
+async function startDesktopViaRecorderTab(config = {}, activeTab = null, isScreenshot = false, sourcesOverride = null) {
   const studio = await openRecorderStudio({
     ...config,
-    mode: isScreenshot ? 'desktop-screenshot' : 'desktop',
+    mode: isScreenshot ? 'desktop-screenshot' : (config.mode || 'desktop'),
     sourceTabId: activeTab?.id,
     autoFocusBack: isScreenshot ? 0 : 1
   });
@@ -580,9 +583,11 @@ async function startDesktopViaRecorderTab(config = {}, activeTab = null, isScree
     return studio;
   }
 
-  const sources = isScreenshot
-    ? ['screen', 'window']
-    : (config.systemAudio !== false ? ['screen', 'window', 'tab', 'audio'] : ['screen', 'window', 'tab']);
+  const sources = Array.isArray(sourcesOverride) && sourcesOverride.length
+    ? sourcesOverride
+    : (isScreenshot
+      ? ['screen', 'window']
+      : (config.systemAudio !== false ? ['screen', 'window', 'tab', 'audio'] : ['screen', 'window', 'tab']));
   const pick = await chooseDesktopMediaAsync(sources, recorderTab);
 
   if (pick.streamId) {
@@ -643,6 +648,7 @@ async function startSeamlessRecording(config = {}, activeTab = null) {
   const tab = activeTab || (await getActiveTab());
   const settings = await getSettings();
   const mode = config.mode || settings.recordMode || 'desktop';
+  const tabScope = config.tabScope || settings.recordTabScope || 'tab-only';
   const quality = config.quality || settings.recordQuality || '1080p';
   const fps = Number(config.fps || settings.recordFps || 30);
   const format = config.format || settings.recordFormat || 'webm';
@@ -652,12 +658,12 @@ async function startSeamlessRecording(config = {}, activeTab = null) {
   const countdown = config.countdown !== undefined ? Number(config.countdown) : Number(settings.recordCountdown ?? 3);
   const liveToolbar = config.liveToolbar !== undefined ? Boolean(config.liveToolbar) : settings.showLiveToolbar !== false;
 
-  const resolvedConfig = { mode, quality, fps, format, mic, systemAudio, webcam, countdown, liveToolbar };
+  const resolvedConfig = { mode, tabScope, quality, fps, format, mic, systemAudio, webcam, countdown, liveToolbar };
 
   if (mode === 'area' && !config.areaCrop) {
     if (!tab || isRestrictedUrl(tab.url)) {
       notifyUser('Yasin Screenshot', 'Custom Area recording requires a normal webpage. Switching to Desktop recorder.');
-      return startDesktopViaRecorderTab(resolvedConfig, tab, false);
+      return startDesktopViaRecorderTab({ ...resolvedConfig, mode: 'desktop' }, tab, false);
     }
     pendingAreaRecordConfig = resolvedConfig;
     await ensureContentScript(tab.id);
@@ -669,13 +675,18 @@ async function startSeamlessRecording(config = {}, activeTab = null) {
     return startDesktopViaRecorderTab(resolvedConfig, tab, false);
   }
 
+  if (mode === 'tab' && tabScope === 'tab-and-dialogs') {
+    const sources = systemAudio ? ['window', 'screen', 'tab', 'audio'] : ['window', 'screen', 'tab'];
+    return startDesktopViaRecorderTab(resolvedConfig, tab, false, sources);
+  }
+
   let streamId = '';
   const sourceType = 'tab';
 
   if (mode === 'tab' || mode === 'area') {
     if (!tab || isRestrictedUrl(tab.url)) {
       notifyUser('Yasin Screenshot', 'Cannot capture internal Chrome pages directly. Choose a screen or window instead.');
-      return startDesktopViaRecorderTab(resolvedConfig, tab, false);
+      return startDesktopViaRecorderTab({ ...resolvedConfig, mode: 'desktop' }, tab, false);
     }
     const cdPre = await runTabCountdown(tab, countdown);
     if (cdPre.cancelled) {
@@ -684,7 +695,7 @@ async function startSeamlessRecording(config = {}, activeTab = null) {
     try {
       streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
     } catch {
-      return startDesktopViaRecorderTab(resolvedConfig, tab, false);
+      return startDesktopViaRecorderTab({ ...resolvedConfig, mode: 'desktop' }, tab, false);
     }
   } else if (mode === 'camera') {
     const cdCam = await runTabCountdown(tab, countdown);
@@ -762,6 +773,7 @@ async function startSeamlessRecording(config = {}, activeTab = null) {
 async function openRecorderStudio(config = {}) {
   const params = new URLSearchParams();
   params.set('mode', config.mode || 'desktop');
+  if (config.tabScope) params.set('tabScope', config.tabScope);
   if (config.delay) params.set('delay', String(config.delay));
   if (config.quality) params.set('quality', config.quality);
   if (config.fps) params.set('fps', String(config.fps));

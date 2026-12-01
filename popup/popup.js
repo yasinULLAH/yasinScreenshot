@@ -37,6 +37,7 @@ function dispatchAndClose(message) {
 function getRecordConfig() {
   return {
     mode: selectedRecordMode,
+    tabScope: $('rec-tab-scope').value,
     quality: $('rec-quality').value,
     fps: Number($('rec-fps').value),
     format: $('rec-format').value,
@@ -119,6 +120,7 @@ async function init() {
 
   // Populate Record controls
   selectedRecordMode = currentSettings.recordMode || 'desktop';
+  $('rec-tab-scope').value = currentSettings.recordTabScope || 'tab-only';
   updateModeCards();
   $('rec-quality').value = currentSettings.recordQuality || '1080p';
   $('rec-fps').value = String(currentSettings.recordFps || 30);
@@ -176,6 +178,7 @@ function updateModeCards() {
   document.querySelectorAll('#rec-mode-grid .mode-card').forEach((card) => {
     card.classList.toggle('active', card.dataset.mode === selectedRecordMode);
   });
+  $('rec-tab-scope-row').classList.toggle('hidden', selectedRecordMode !== 'tab');
 }
 
 function bindEvents() {
@@ -281,6 +284,7 @@ function bindEvents() {
       currentSettings = await saveSettings({ [key]: val });
     });
   };
+  bindRecChange('rec-tab-scope', 'recordTabScope');
   bindRecChange('rec-quality', 'recordQuality');
   bindRecChange('rec-fps', 'recordFps', Number);
   bindRecChange('rec-format', 'recordFormat');

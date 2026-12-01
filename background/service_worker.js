@@ -220,8 +220,6 @@ async function openEditorWithStaging(stagingId, extraParams = '') {
   await chrome.tabs.create({ url });
 }
 
-const pendingPickerResolvers = new Map();
-
 function chooseDesktopMediaAsync(sources, tab) {
   return new Promise((resolve) => {
     try {
@@ -266,92 +264,6 @@ function waitForExtensionTabReady(tabId) {
       }
     }).catch(() => finish(null));
   });
-}
-
-function waitForPickerClickResult(requestId, pickerWinId, pickerTabId, sources) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      pendingPickerResolvers.delete(requestId);
-      chrome.windows.onRemoved.removeListener(onWinRemoved);
-      resolve(result);
-    };
-    const onWinRemoved = (closedId) => {
-      if (closedId === pickerWinId) {
-        finish({ streamId: '', options: {}, error: '', cancelled: true });
-      }
-    };
-    pendingPickerResolvers.set(requestId, finish);
-    chrome.windows.onRemoved.addListener(onWinRemoved);
-    chrome.tabs.sendMessage(pickerTabId, {
-      action: 'PICKER_NEED_CLICK',
-      requestId,
-      sources
-    }).catch(() => {
-      finish({ streamId: '', options: {}, error: 'Failed to open screen picker.' });
-    });
-  });
-}
-
-async function closePickerWindow(pickerWinId, focusWindowId = null) {
-  if (pickerWinId) {
-    try {
-      await chrome.windows.remove(pickerWinId);
-    } catch {}
-  }
-  if (focusWindowId) {
-    try {
-      await chrome.windows.update(focusWindowId, { focused: true });
-    } catch {}
-  }
-}
-
-async function acquireDesktopPick(sources, activeTab) {
-  const extPrefix = chrome.runtime.getURL('');
-  if (activeTab && activeTab.url && activeTab.url.startsWith(extPrefix)) {
-    const pick = await chooseDesktopMediaAsync(sources, activeTab);
-    return { ...pick, pickerWinId: null };
-  }
-
-  let pickerWin = null;
-  try {
-    pickerWin = await chrome.windows.create({
-      url: chrome.runtime.getURL('offscreen/picker.html'),
-      type: 'popup',
-      width: 420,
-      height: 170,
-      focused: true
-    });
-  } catch (e) {
-    return { streamId: '', options: {}, error: e?.message || String(e), pickerWinId: null };
-  }
-
-  const rawTab = pickerWin?.tabs?.[0];
-  if (!rawTab?.id) {
-    await closePickerWindow(pickerWin?.id, activeTab?.windowId);
-    return { streamId: '', options: {}, error: 'Could not initialize picker window.', pickerWinId: null };
-  }
-
-  const pickerTab = await waitForExtensionTabReady(rawTab.id);
-  if (!pickerTab || !pickerTab.url || !pickerTab.url.startsWith(extPrefix)) {
-    await closePickerWindow(pickerWin.id, activeTab?.windowId);
-    return { streamId: '', options: {}, error: 'Picker window failed to load.', pickerWinId: null };
-  }
-
-  let pick = await chooseDesktopMediaAsync(sources, pickerTab);
-  if (!pick.streamId && pick.error) {
-    const requestId = `pick-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    pick = await waitForPickerClickResult(requestId, pickerWin.id, pickerTab.id, sources);
-  }
-
-  if (!pick.streamId) {
-    await closePickerWindow(pickerWin.id, activeTab?.windowId);
-    return { ...pick, pickerWinId: null };
-  }
-
-  return { ...pick, pickerWinId: pickerWin.id };
 }
 
 async function injectHudOnTab(tabId, state) {
@@ -656,75 +568,50 @@ async function captureFullPage(tab) {
   return { ok: true, stagingId, sliceCount: slices.length };
 }
 
-async function captureDesktopScreenshotSeamless(delaySec = 0, tab = null) {
-  const activeTab = tab || (await getActiveTab());
-  if (!activeTab) {
-    return openRecorderStudio({ mode: 'desktop-screenshot', delay: delaySec });
+async function startDesktopViaRecorderTab(config = {}, activeTab = null, isScreenshot = false) {
+  const studio = await openRecorderStudio({
+    ...config,
+    mode: isScreenshot ? 'desktop-screenshot' : 'desktop',
+    sourceTabId: activeTab?.id,
+    autoFocusBack: isScreenshot ? 0 : 1
+  });
+  const recorderTab = studio?.tabId ? await waitForExtensionTabReady(studio.tabId) : null;
+  if (!recorderTab) {
+    return studio;
   }
 
-  const pick = await acquireDesktopPick(['screen', 'window'], activeTab);
-  if (!pick.streamId) {
+  const sources = isScreenshot
+    ? ['screen', 'window']
+    : (config.systemAudio !== false ? ['screen', 'window', 'tab', 'audio'] : ['screen', 'window', 'tab']);
+  const pick = await chooseDesktopMediaAsync(sources, recorderTab);
+
+  if (pick.streamId) {
+    await chrome.tabs.sendMessage(recorderTab.id, {
+      action: isScreenshot ? 'CAPTURE_DESKTOP_FRAME_WITH_STREAM_ID' : 'START_WITH_STREAM_ID',
+      streamId: pick.streamId,
+      canRequestAudioTrack: pick.options?.canRequestAudioTrack !== false
+    }).catch(() => {});
+    return { ok: true, tabId: recorderTab.id };
+  }
+
+  if (!pick.error) {
+    try {
+      await chrome.tabs.remove(recorderTab.id);
+    } catch {}
+    if (activeTab?.id) {
+      try {
+        await chrome.tabs.update(activeTab.id, { active: true });
+      } catch {}
+    }
     return { ok: false, cancelled: true };
   }
 
-  await ensureOffscreenDocument();
-  let res = null;
-  if (delaySec > 0) {
-    const prep = await chrome.runtime.sendMessage({
-      target: 'offscreen',
-      action: 'OFFSCREEN_PREPARE_DESKTOP_FRAME',
-      streamId: pick.streamId
-    });
-    await closePickerWindow(pick.pickerWinId, activeTab.windowId);
-    if (!prep || !prep.ok) {
-      const recState = await getRecordingState();
-      if (!recState.active) await closeOffscreenDocument();
-      notifyUser('Desktop Capture Error', prep?.error || 'Could not capture desktop frame.');
-      return { ok: false, error: prep?.error || 'Failed' };
-    }
-    if (!isRestrictedUrl(activeTab.url)) {
-      await ensureContentScript(activeTab.id);
-      const cd = await chrome.tabs.sendMessage(activeTab.id, {
-        action: 'START_COUNTDOWN',
-        seconds: Number(delaySec),
-        label: 'Capturing desktop in'
-      });
-      if (cd && cd.cancelled) {
-        await chrome.runtime.sendMessage({ target: 'offscreen', action: 'OFFSCREEN_CANCEL_DESKTOP_FRAME' }).catch(() => {});
-        const recState = await getRecordingState();
-        if (!recState.active) await closeOffscreenDocument();
-        return { ok: false, cancelled: true };
-      }
-      await new Promise((r) => setTimeout(r, 120));
-    } else {
-      await new Promise((r) => setTimeout(r, Number(delaySec) * 1000));
-    }
-    res = await chrome.runtime.sendMessage({
-      target: 'offscreen',
-      action: 'OFFSCREEN_SNAP_DESKTOP_FRAME',
-      title: 'Desktop / Window Capture'
-    });
-  } else {
-    res = await chrome.runtime.sendMessage({
-      target: 'offscreen',
-      action: 'OFFSCREEN_CAPTURE_DESKTOP_FRAME',
-      streamId: pick.streamId,
-      title: 'Desktop / Window Capture'
-    });
-    await closePickerWindow(pick.pickerWinId, activeTab.windowId);
-  }
+  return { ok: true, tabId: recorderTab.id };
+}
 
-  const recState = await getRecordingState();
-  if (!recState.active) {
-    await closeOffscreenDocument();
-  }
-
-  if (res && res.ok && res.stagingId) {
-    await openEditorWithStaging(res.stagingId);
-    return { ok: true, stagingId: res.stagingId };
-  }
-  notifyUser('Desktop Capture Error', res?.error || 'Could not capture desktop frame.');
-  return { ok: false, error: res?.error || 'Failed' };
+async function captureDesktopScreenshotSeamless(delaySec = 0, tab = null) {
+  const activeTab = tab || (await getActiveTab());
+  return startDesktopViaRecorderTab({ delay: delaySec }, activeTab, true);
 }
 
 async function runTabCountdown(tab, seconds) {
@@ -765,64 +652,53 @@ async function startSeamlessRecording(config = {}, activeTab = null) {
   const countdown = config.countdown !== undefined ? Number(config.countdown) : Number(settings.recordCountdown ?? 3);
   const liveToolbar = config.liveToolbar !== undefined ? Boolean(config.liveToolbar) : settings.showLiveToolbar !== false;
 
+  const resolvedConfig = { mode, quality, fps, format, mic, systemAudio, webcam, countdown, liveToolbar };
+
   if (mode === 'area' && !config.areaCrop) {
     if (!tab || isRestrictedUrl(tab.url)) {
-      notifyUser('Yasin Screenshot', 'Custom Area recording requires a normal webpage. Switching to Desktop picker.');
-      return startSeamlessRecording({ ...config, mode: 'desktop' }, tab);
+      notifyUser('Yasin Screenshot', 'Custom Area recording requires a normal webpage. Switching to Desktop recorder.');
+      return startDesktopViaRecorderTab(resolvedConfig, tab, false);
     }
-    pendingAreaRecordConfig = { mode: 'area', quality, fps, format, mic, systemAudio, webcam, countdown, liveToolbar };
+    pendingAreaRecordConfig = resolvedConfig;
     await ensureContentScript(tab.id);
     await chrome.tabs.sendMessage(tab.id, { action: 'START_AREA_RECORD_SELECT' });
     return { ok: true, awaitingArea: true };
   }
 
+  if (mode === 'desktop') {
+    return startDesktopViaRecorderTab(resolvedConfig, tab, false);
+  }
+
   let streamId = '';
-  let sourceType = mode === 'tab' || mode === 'area' ? 'tab' : 'desktop';
-  let effectiveSysAudio = systemAudio;
-  let pickerWinId = null;
-  let countdownDone = false;
+  const sourceType = 'tab';
 
   if (mode === 'tab' || mode === 'area') {
     if (!tab || isRestrictedUrl(tab.url)) {
       notifyUser('Yasin Screenshot', 'Cannot capture internal Chrome pages directly. Choose a screen or window instead.');
-      return startSeamlessRecording({ ...config, mode: 'desktop' }, tab);
+      return startDesktopViaRecorderTab(resolvedConfig, tab, false);
     }
     const cdPre = await runTabCountdown(tab, countdown);
     if (cdPre.cancelled) {
       return { ok: false, cancelled: true };
     }
-    countdownDone = true;
     try {
       streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
     } catch {
-      const pick = await acquireDesktopPick(['tab', 'window', 'screen', 'audio'], tab);
-      streamId = pick.streamId;
-      pickerWinId = pick.pickerWinId;
-      sourceType = 'desktop';
-      effectiveSysAudio = systemAudio && (pick.options?.canRequestAudioTrack !== false);
+      return startDesktopViaRecorderTab(resolvedConfig, tab, false);
     }
-  } else if (mode === 'desktop') {
-    const sources = systemAudio ? ['screen', 'window', 'tab', 'audio'] : ['screen', 'window', 'tab'];
-    const pick = await acquireDesktopPick(sources, tab);
-    streamId = pick.streamId;
-    pickerWinId = pick.pickerWinId;
-    sourceType = 'desktop';
-    effectiveSysAudio = systemAudio && (pick.options?.canRequestAudioTrack !== false);
   } else if (mode === 'camera') {
     const cdCam = await runTabCountdown(tab, countdown);
     if (cdCam.cancelled) {
       return { ok: false, cancelled: true };
     }
-    countdownDone = true;
   }
 
   if (mode !== 'camera' && !streamId) {
-    await closePickerWindow(pickerWinId, tab?.windowId);
     return { ok: false, cancelled: true };
   }
 
   await ensureOffscreenDocument();
-  const titlePrefix = mode === 'tab' ? (tab?.title || 'Tab Recording') : (mode === 'area' ? 'Area Recording' : (mode === 'camera' ? 'Camera Recording' : 'Screen Recording'));
+  const titlePrefix = mode === 'tab' ? (tab?.title || 'Tab Recording') : (mode === 'area' ? 'Area Recording' : 'Camera Recording');
   const offConfig = {
     mode,
     sourceType,
@@ -831,7 +707,7 @@ async function startSeamlessRecording(config = {}, activeTab = null) {
     fps,
     format,
     mic,
-    systemAudio: effectiveSysAudio,
+    systemAudio,
     webcam,
     webcamShape: settings.webcamShape || 'circle',
     webcamSize: settings.webcamSize || 'medium',
@@ -841,40 +717,11 @@ async function startSeamlessRecording(config = {}, activeTab = null) {
     title: `${titlePrefix} (${new Date().toLocaleTimeString()})`
   };
 
-  let offRes = null;
-  if (!countdownDone && countdown > 0 && tab && !isRestrictedUrl(tab.url)) {
-    const prep = await chrome.runtime.sendMessage({
-      target: 'offscreen',
-      action: 'OFFSCREEN_PREPARE_RECORDING',
-      config: offConfig
-    });
-    await closePickerWindow(pickerWinId, tab.windowId);
-    pickerWinId = null;
-
-    if (!prep || !prep.ok) {
-      offRes = prep;
-    } else {
-      const cdPost = await runTabCountdown(tab, countdown);
-      if (cdPost.cancelled) {
-        await chrome.runtime.sendMessage({ target: 'offscreen', action: 'OFFSCREEN_ABORT_PREPARE' }).catch(() => {});
-        await closeOffscreenDocument();
-        return { ok: false, cancelled: true };
-      }
-      const beginRes = await chrome.runtime.sendMessage({
-        target: 'offscreen',
-        action: 'OFFSCREEN_BEGIN_RECORDING'
-      });
-      offRes = beginRes && beginRes.ok ? { ...beginRes, warnings: prep.warnings || [] } : beginRes;
-    }
-  } else {
-    offRes = await chrome.runtime.sendMessage({
-      target: 'offscreen',
-      action: 'OFFSCREEN_START_RECORDING',
-      config: offConfig
-    });
-    await closePickerWindow(pickerWinId, tab?.windowId);
-    pickerWinId = null;
-  }
+  const offRes = await chrome.runtime.sendMessage({
+    target: 'offscreen',
+    action: 'OFFSCREEN_START_RECORDING',
+    config: offConfig
+  });
 
   if (!offRes || !offRes.ok) {
     await closeOffscreenDocument();
@@ -925,6 +772,7 @@ async function openRecorderStudio(config = {}) {
   if (config.countdown !== undefined) params.set('countdown', String(config.countdown));
   if (config.liveToolbar !== undefined) params.set('liveToolbar', config.liveToolbar ? '1' : '0');
   if (config.sourceTabId) params.set('sourceTabId', String(config.sourceTabId));
+  if (config.autoFocusBack) params.set('autoFocusBack', '1');
 
   const url = chrome.runtime.getURL(`recorder/recorder.html?${params.toString()}`);
   const created = await chrome.tabs.create({ url });
@@ -1097,15 +945,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse(await openRecorderStudio({ ...(msg.config || {}), sourceTabId: activeTab?.id }));
           break;
         }
-        case 'PICKER_RESULT': {
-          const resolveFn = msg.requestId ? pendingPickerResolvers.get(msg.requestId) : null;
-          if (resolveFn) {
-            resolveFn({
-              streamId: msg.streamId || '',
-              options: msg.options || {},
-              error: msg.error || '',
-              cancelled: Boolean(msg.cancelled)
-            });
+        case 'FOCUS_TAB': {
+          if (msg.tabId) {
+            try {
+              await chrome.tabs.update(msg.tabId, { active: true });
+            } catch {}
           }
           sendResponse({ ok: true });
           break;

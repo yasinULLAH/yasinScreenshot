@@ -260,13 +260,61 @@ function stopDeviceTest() {
   $('stage-placeholder').classList.remove('hidden');
 }
 
-// --- Desktop / App Window Single-Frame Screenshot Mode ---
-async function captureDesktopScreenshotFlow() {
+let autoFocusBack = false;
+
+async function acquireDisplayStream(resPreset, fps, wantSysAudio, desktopPick = null) {
+  if (desktopPick && desktopPick.streamId) {
+    const baseVideo = {
+      mandatory: {
+        chromeMediaSource: 'desktop',
+        chromeMediaSourceId: desktopPick.streamId,
+        maxWidth: resPreset.width,
+        maxHeight: resPreset.height,
+        maxFrameRate: fps
+      }
+    };
+    const baseAudio = wantSysAudio && desktopPick.canRequestAudioTrack
+      ? {
+          mandatory: {
+            chromeMediaSource: 'desktop',
+            chromeMediaSourceId: desktopPick.streamId
+          }
+        }
+      : false;
+    return navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: baseAudio });
+  }
+  const displayConstraints = {
+    video: {
+      width: { ideal: resPreset.width },
+      height: { ideal: resPreset.height },
+      frameRate: { ideal: fps }
+    },
+    audio: wantSysAudio
+  };
+  if (selectedMode === 'tab') {
+    displayConstraints.preferCurrentTab = false;
+  }
+  return navigator.mediaDevices.getDisplayMedia(displayConstraints);
+}
+
+async function captureDesktopScreenshotFlow(desktopPick = null) {
   try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { cursor: 'always', width: { ideal: 3840 }, height: { ideal: 2160 } },
-      audio: false
-    });
+    const stream = desktopPick && desktopPick.streamId
+      ? await navigator.mediaDevices.getUserMedia({
+          video: {
+            mandatory: {
+              chromeMediaSource: 'desktop',
+              chromeMediaSourceId: desktopPick.streamId,
+              maxWidth: 3840,
+              maxHeight: 2160
+            }
+          },
+          audio: false
+        })
+      : await navigator.mediaDevices.getDisplayMedia({
+          video: { cursor: 'always', width: { ideal: 3840 }, height: { ideal: 2160 } },
+          audio: false
+        });
     const vid = await createVideoEl(stream);
 
     if (desktopDelaySec > 0) {
@@ -301,9 +349,9 @@ async function captureDesktopScreenshotFlow() {
   }
 }
 
-// --- Start Video Recording ---
-async function startRecording() {
+async function startRecording(desktopPick = null) {
   if (isTesting) stopDeviceTest();
+  if (isRecording) return;
   try {
     const qualityKey = $('cfg-quality').value || '1080p';
     const resPreset = RESOLUTION_MAP[qualityKey] || RESOLUTION_MAP['1080p'];
@@ -314,20 +362,8 @@ async function startRecording() {
     const wantWebcam = $('cfg-webcam').checked || selectedMode === 'camera';
     const countdown = Number($('cfg-countdown').value) || 0;
 
-    // 1) Acquire video stream(s)
     if (selectedMode !== 'camera') {
-      const displayConstraints = {
-        video: {
-          width: { ideal: resPreset.width },
-          height: { ideal: resPreset.height },
-          frameRate: { ideal: fps }
-        },
-        audio: wantSysAudio
-      };
-      if (selectedMode === 'tab') {
-        displayConstraints.preferCurrentTab = false;
-      }
-      screenStream = await navigator.mediaDevices.getDisplayMedia(displayConstraints);
+      screenStream = await acquireDisplayStream(resPreset, fps, wantSysAudio, desktopPick);
       screenVideo = await createVideoEl(screenStream);
 
       screenStream.getVideoTracks()[0].addEventListener('ended', () => {
@@ -629,6 +665,10 @@ async function startRecording() {
       }
     }, 300);
 
+    if (autoFocusBack && sourceTabId && selectedMode !== 'camera') {
+      chrome.runtime.sendMessage({ action: 'FOCUS_TAB', tabId: sourceTabId }).catch(() => {});
+    }
+
     showToast('Recording started!');
   } catch (err) {
     cleanupStreams(true);
@@ -684,6 +724,10 @@ function toggleMute() {
   micStream.getAudioTracks().forEach((t) => { t.enabled = !isMuted; });
   $('btn-mute').textContent = isMuted ? 'Unmute Mic' : 'Mute Mic';
   showToast(isMuted ? 'Microphone muted' : 'Microphone unmuted');
+  chrome.runtime.sendMessage({
+    action: 'RECORDING_STATE_UPDATE',
+    state: { active: true, paused: isPaused, muted: isMuted }
+  }).catch(() => {});
 }
 
 async function takeSnapshot() {
@@ -751,15 +795,32 @@ function resetUI() {
   $('rec-size-badge').textContent = '0 B';
 }
 
-// Remote commands from Popup or Live Toolbar
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.action === 'RECORDER_COMMAND') {
     if (msg.command === 'TOGGLE_PAUSE') togglePause();
+    else if (msg.command === 'TOGGLE_MUTE') toggleMute();
+    else if (msg.command === 'TAKE_SNAPSHOT') takeSnapshot();
+    else if (msg.command === 'DISCARD') stopRecording(true);
     else if (msg.command === 'STOP') stopRecording(false);
+    sendResponse({ ok: true });
+    return false;
   }
+  if (msg.action === 'START_WITH_STREAM_ID') {
+    startRecording({
+      streamId: msg.streamId,
+      canRequestAudioTrack: Boolean(msg.canRequestAudioTrack)
+    });
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (msg.action === 'CAPTURE_DESKTOP_FRAME_WITH_STREAM_ID') {
+    captureDesktopScreenshotFlow({ streamId: msg.streamId });
+    sendResponse({ ok: true });
+    return false;
+  }
+  return false;
 });
 
-// --- Initialization ---
 async function init() {
   settings = await getSettings();
   applyTheme(settings.theme);
@@ -768,6 +829,7 @@ async function init() {
   const params = new URLSearchParams(location.search);
   const modeParam = params.get('mode') || settings.recordMode || 'desktop';
   sourceTabId = params.get('sourceTabId') ? Number(params.get('sourceTabId')) : null;
+  autoFocusBack = params.get('autoFocusBack') === '1';
 
   if (modeParam === 'desktop-screenshot') {
     desktopDelaySec = Number(params.get('delay')) || 0;
@@ -837,7 +899,7 @@ async function init() {
   });
 
   $('btn-test-devices').addEventListener('click', toggleDeviceTest);
-  $('btn-start').addEventListener('click', startRecording);
+  $('btn-start').addEventListener('click', () => startRecording(null));
   $('btn-pause').addEventListener('click', togglePause);
   $('btn-mute').addEventListener('click', toggleMute);
   $('btn-snapshot').addEventListener('click', takeSnapshot);

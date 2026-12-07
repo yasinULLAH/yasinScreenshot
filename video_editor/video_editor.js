@@ -274,9 +274,6 @@ async function exportTrimmedClip() {
   const muteExport = $('chk-mute-export').checked;
   const speed = Number($('sel-speed').value) || 1;
 
-  if (settings?.saveMode === 'custom_folder') {
-    await ensureCustomFolderAccessIfSelected(settings);
-  }
   settings = await getSettings();
   if (settings?.saveMode === 'custom_folder') {
     await ensureCustomFolderAccessIfSelected(settings);

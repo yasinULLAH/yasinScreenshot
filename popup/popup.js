@@ -12,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 let currentSettings = null;
 let selectedRecordMode = 'desktop';
 let elapsedTimer = null;
+let activeRecState = null;
 
 function isRestrictedUrl(url = '') {
   return (
@@ -140,13 +141,16 @@ async function init() {
     const res = await chrome.runtime.sendMessage({ action: 'GET_RECORDING_STATE' });
     if (res && res.ok && res.state && res.state.active) {
       const st = res.state;
+      activeRecState = st;
       $('active-rec-banner').classList.remove('hidden');
       $('btn-rec-pause').textContent = st.paused ? 'Resume' : 'Pause';
       $('btn-rec-mute').textContent = st.muted ? 'Muted' : 'Mic';
       $('rec-status-text').textContent = st.paused ? 'Paused' : 'Recording…';
       if (st.startedAt) {
         const updateElapsed = () => {
-          const secs = Math.max(0, Math.floor((Date.now() - st.startedAt - (st.pausedAccumMs || 0)) / 1000));
+          if (!activeRecState) return;
+          const refNow = activeRecState.paused && activeRecState.pausedAt > 0 ? activeRecState.pausedAt : Date.now();
+          const secs = Math.max(0, Math.floor((refNow - activeRecState.startedAt - (activeRecState.pausedAccumMs || 0)) / 1000));
           $('rec-elapsed-badge').textContent = formatDuration(secs);
         };
         updateElapsed();
@@ -221,6 +225,18 @@ function bindEvents() {
     const paused = res?.ok ? Boolean(res.paused) : ($('btn-rec-pause').textContent === 'Pause');
     $('btn-rec-pause').textContent = paused ? 'Resume' : 'Pause';
     $('rec-status-text').textContent = paused ? 'Paused' : 'Recording…';
+    if (activeRecState) {
+      if (paused) {
+        activeRecState.pausedAt = Date.now();
+      } else if (activeRecState.pausedAt > 0) {
+        activeRecState.pausedAccumMs = (activeRecState.pausedAccumMs || 0) + (Date.now() - activeRecState.pausedAt);
+        activeRecState.pausedAt = 0;
+      }
+      activeRecState.paused = paused;
+      const refNow = paused && activeRecState.pausedAt > 0 ? activeRecState.pausedAt : Date.now();
+      const secs = Math.max(0, Math.floor((refNow - activeRecState.startedAt - (activeRecState.pausedAccumMs || 0)) / 1000));
+      $('rec-elapsed-badge').textContent = formatDuration(secs);
+    }
   });
   $('btn-rec-discard').addEventListener('click', async () => {
     if (elapsedTimer) clearInterval(elapsedTimer);

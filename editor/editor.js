@@ -215,18 +215,77 @@ function clampExportScale(w, h, desiredScale) {
 }
 
 async function stitchFullPage(payload) {
-  const { slices, totalHeight, dpr = 1 } = payload;
+  const { slices, containerRect = null, dpr = 1 } = payload;
   if (!slices || slices.length === 0) return;
 
-  const firstImg = await loadImageEl(slices[0].dataUrl);
-  const actualScale = firstImg.width / Math.max(1, payload.viewportWidth || firstImg.width);
+  const sliceImgs = await Promise.all(slices.map((s) => loadImageEl(s.dataUrl)));
+  const firstImg = sliceImgs[0];
+  const actualScale = payload.viewportWidth > 0 ? firstImg.width / payload.viewportWidth : dpr;
   const rawScale = actualScale || dpr;
   const rawW = firstImg.width;
-  const rawH = Math.max(firstImg.height, Math.round(totalHeight * rawScale));
+
+  if (containerRect && containerRect.width > 0 && containerRect.height > 0) {
+    const crLeftPx = Math.max(0, Math.round(containerRect.left * rawScale));
+    const crTopPx = Math.max(0, Math.round(containerRect.top * rawScale));
+    const crWPx = Math.max(1, Math.min(rawW - crLeftPx, Math.round(containerRect.width * rawScale)));
+    const crHPx = Math.max(1, Math.min(firstImg.height - crTopPx, Math.round(containerRect.height * rawScale)));
+    const botSrcY = Math.min(firstImg.height, crTopPx + crHPx);
+    const botHPx = Math.max(0, firstImg.height - botSrcY);
+    const maxContentBottomPx = Math.max(...slices.map((s) => Math.round((s.y || 0) * rawScale) + crHPx));
+    const rawH = crTopPx + maxContentBottomPx + botHPx;
+    const downFactor = clampExportScale(rawW, rawH, 1);
+    const scale = rawScale * downFactor;
+    const outW = Math.max(1, Math.round(rawW * downFactor));
+    const outH = Math.max(1, Math.round(rawH * downFactor));
+
+    const stitched = document.createElement('canvas');
+    stitched.width = outW;
+    stitched.height = outH;
+    const sCtx = stitched.getContext('2d');
+    sCtx.imageSmoothingEnabled = true;
+    sCtx.imageSmoothingQuality = 'high';
+    sCtx.fillStyle = '#ffffff';
+    sCtx.fillRect(0, 0, outW, outH);
+
+    sCtx.drawImage(firstImg, 0, 0, outW, Math.max(1, Math.round(firstImg.height * downFactor)));
+
+    const drawX = Math.round(crLeftPx * downFactor);
+    const drawW = Math.max(1, Math.round(crWPx * downFactor));
+    const drawH = Math.max(1, Math.round(crHPx * downFactor));
+    let coveredBottom = Math.round(crTopPx * downFactor);
+
+    for (let i = 0; i < slices.length; i++) {
+      const img = sliceImgs[i];
+      const dy = Math.round((containerRect.top + (slices[i].y || 0)) * scale);
+      if (i === 0 || dy >= coveredBottom) {
+        sCtx.drawImage(img, crLeftPx, crTopPx, crWPx, crHPx, drawX, dy, drawW, drawH);
+        coveredBottom = Math.max(coveredBottom, dy + drawH);
+      } else {
+        const overlapOut = coveredBottom - dy;
+        const srcOffset = Math.round(overlapOut / downFactor);
+        const srcH = crHPx - srcOffset;
+        const destH = drawH - overlapOut;
+        if (srcH > 0 && destH > 0) {
+          sCtx.drawImage(img, crLeftPx, crTopPx + srcOffset, crWPx, srcH, drawX, coveredBottom, drawW, destH);
+          coveredBottom += destH;
+        }
+      }
+    }
+
+    if (botHPx > 0) {
+      const destBotH = Math.max(1, Math.round(botHPx * downFactor));
+      sCtx.drawImage(firstImg, 0, botSrcY, rawW, botHPx, 0, Math.max(0, outH - destBotH), outW, destBotH);
+    }
+
+    setBaseFromCanvas(stitched);
+    return;
+  }
+
+  const rawH = Math.max(...sliceImgs.map((img, i) => Math.round((slices[i].y || 0) * rawScale) + img.height));
   const downFactor = clampExportScale(rawW, rawH, 1);
   const scale = rawScale * downFactor;
   const outW = Math.max(1, Math.round(rawW * downFactor));
-  const outH = Math.max(Math.round(firstImg.height * downFactor), Math.round(totalHeight * scale));
+  const outH = Math.max(1, ...sliceImgs.map((img, i) => Math.round((slices[i].y || 0) * scale) + Math.round(img.height * downFactor)));
 
   const stitched = document.createElement('canvas');
   stitched.width = outW;
@@ -237,12 +296,25 @@ async function stitchFullPage(payload) {
   sCtx.fillStyle = '#ffffff';
   sCtx.fillRect(0, 0, outW, outH);
 
+  let coveredBottom = 0;
   for (let i = 0; i < slices.length; i++) {
-    const img = i === 0 ? firstImg : await loadImageEl(slices[i].dataUrl);
+    const img = sliceImgs[i];
     const dy = Math.round((slices[i].y || 0) * scale);
     const drawW = Math.max(1, Math.round(img.width * downFactor));
     const drawH = Math.max(1, Math.round(img.height * downFactor));
-    sCtx.drawImage(img, 0, dy, drawW, drawH);
+    if (i === 0 || dy >= coveredBottom) {
+      sCtx.drawImage(img, 0, dy, drawW, drawH);
+      coveredBottom = Math.max(coveredBottom, dy + drawH);
+    } else {
+      const overlapOut = coveredBottom - dy;
+      const srcY = Math.round(overlapOut / downFactor);
+      const srcH = img.height - srcY;
+      const destH = drawH - overlapOut;
+      if (srcH > 0 && destH > 0) {
+        sCtx.drawImage(img, 0, srcY, img.width, srcH, 0, coveredBottom, drawW, destH);
+        coveredBottom += destH;
+      }
+    }
   }
 
   setBaseFromCanvas(stitched);
@@ -1540,11 +1612,8 @@ async function saveBlobWithFolderPrompt({ blob, filename, category, title, mime,
 async function exportImage(format, { forceAsk = false, isAuto = false } = {}) {
   if (baseCanvas.width === 0) return;
   try {
-    if (!forceAsk && settings?.saveMode === 'custom_folder') {
-      await ensureCustomFolderAccessIfSelected(settings);
-    }
     settings = await getSettings();
-    if (!forceAsk && settings?.saveMode === 'custom_folder') {
+    if (!forceAsk && !isAuto && settings?.saveMode === 'custom_folder') {
       await ensureCustomFolderAccessIfSelected(settings);
     }
 
@@ -1609,6 +1678,10 @@ async function copyToClipboard() {
   if (baseCanvas.width === 0) return;
   const out = renderCleanCanvas();
   out.toBlob(async (blob) => {
+    if (!blob) {
+      showToast('Clipboard copy failed: image could not be encoded.');
+      return;
+    }
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       showToast('Copied screenshot to clipboard!');
@@ -1621,7 +1694,16 @@ async function copyToClipboard() {
 async function saveToLibrary(silent = false) {
   if (baseCanvas.width === 0) return;
   const out = renderCleanCanvas();
-  const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
+  let mimeType = 'image/png';
+  let blob = await new Promise((resolve) => out.toBlob(resolve, mimeType));
+  if (!blob) {
+    mimeType = 'image/jpeg';
+    blob = await new Promise((resolve) => out.toBlob(resolve, mimeType, 0.92));
+  }
+  if (!blob) {
+    if (!silent) showToast('Failed to save screenshot to Local Library.');
+    return;
+  }
 
   const thumbCanvas = document.createElement('canvas');
   const tScale = Math.min(1, 360 / Math.max(out.width, out.height));
@@ -1638,7 +1720,7 @@ async function saveToLibrary(silent = false) {
     createdAt: captureMeta.capturedAt || Date.now(),
     width: out.width,
     height: out.height,
-    mimeType: 'image/png',
+    mimeType,
     starred: Boolean(captureMeta.starred),
     tags: Array.isArray(captureMeta.tags) ? captureMeta.tags : [],
     blob,

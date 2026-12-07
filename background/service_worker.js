@@ -33,6 +33,7 @@ let pendingAreaRecordConfig = null;
 let lastCaptureVisibleAt = 0;
 let contextMenuLock = Promise.resolve();
 let offscreenCreatePromise = null;
+const activeFullPageTabs = new Set();
 
 // --- Persistent Session State (Survives MV3 Service Worker Sleep) ---
 async function getRecordingState() {
@@ -298,6 +299,7 @@ async function injectHudOnTab(tabId, state) {
         startedAt: state.startedAt,
         paused: state.paused,
         muted: state.muted,
+        pausedAt: state.pausedAt || 0,
         pausedAccumMs: state.pausedAccumMs || 0,
         showDrawTools: state.showLiveToolbar !== false
       }
@@ -331,6 +333,7 @@ async function broadcastHudState(state) {
             paused: state.paused,
             muted: state.muted,
             startedAt: state.startedAt,
+            pausedAt: state.pausedAt || 0,
             pausedAccumMs: state.pausedAccumMs || 0
           }
         }).catch(() => {});
@@ -401,34 +404,42 @@ async function convertDataUrlForQuickSave(dataUrl, format = 'png', quality = 92,
     ? Math.min(1, Math.max(0.5, quality / 100))
     : Math.min(1, Math.max(0.5, preset.quality));
 
-  if ((mime === 'image/png' && desiredScale === 1) || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
+  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
     return { blob: srcBlob, dataUrl, ext: 'png', mime: 'image/png', width: 0, height: 0 };
   }
 
   const bmp = await createImageBitmap(srcBlob);
-  const effScale = clampCanvasScale(bmp.width, bmp.height, desiredScale);
-  const targetW = Math.max(1, Math.round(bmp.width * effScale));
-  const targetH = Math.max(1, Math.round(bmp.height * effScale));
-  const canvas = new OffscreenCanvas(targetW, targetH);
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  if (mime === 'image/jpeg') {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, targetW, targetH);
-  }
-  ctx.drawImage(bmp, 0, 0, targetW, targetH);
-  const outBlob = await canvas.convertToBlob({ type: mime, quality: effQuality });
+  try {
+    if (mime === 'image/png' && desiredScale === 1) {
+      return { blob: srcBlob, dataUrl, ext: 'png', mime: 'image/png', width: bmp.width, height: bmp.height };
+    }
 
-  const buf = await outBlob.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    const effScale = clampCanvasScale(bmp.width, bmp.height, desiredScale);
+    const targetW = Math.max(1, Math.round(bmp.width * effScale));
+    const targetH = Math.max(1, Math.round(bmp.height * effScale));
+    const canvas = new OffscreenCanvas(targetW, targetH);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    if (mime === 'image/jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetW, targetH);
+    }
+    ctx.drawImage(bmp, 0, 0, targetW, targetH);
+    const outBlob = await canvas.convertToBlob({ type: mime, quality: effQuality });
+
+    const buf = await outBlob.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    const outDataUrl = `data:${mime};base64,${btoa(bin)}`;
+    return { blob: outBlob, dataUrl: outDataUrl, ext, mime, width: targetW, height: targetH };
+  } finally {
+    bmp.close();
   }
-  const outDataUrl = `data:${mime};base64,${btoa(bin)}`;
-  return { blob: outBlob, dataUrl: outDataUrl, ext, mime, width: targetW, height: targetH };
 }
 
 // --- Capture Modes ---
@@ -541,75 +552,110 @@ async function captureFullPage(tab) {
     return { ok: false, error: 'Restricted browser page' };
   }
 
-  await new Promise((r) => setTimeout(r, 120));
-  const settings = await getSettings();
-  await ensureContentScript(tab.id);
-
-  const metrics = await chrome.tabs.sendMessage(tab.id, {
-    action: 'FULLPAGE_INIT',
-    hideFixed: settings.hideFixedElements !== false
-  });
-
-  if (!metrics || !metrics.ok) {
-    return { ok: false, error: 'Failed to inspect page dimensions' };
+  if (activeFullPageTabs.has(tab.id)) {
+    return { ok: false, error: 'Full-page capture already in progress on this tab' };
   }
+  activeFullPageTabs.add(tab.id);
 
-  const { totalWidth, totalHeight, viewportWidth, viewportHeight, dpr } = metrics;
-  const maxSlices = 50;
-  const stepY = Math.max(100, viewportHeight);
   const slices = [];
-  let y = 0;
-  let index = 0;
+  let metrics = null;
+  let totalWidth = 0;
+  let totalHeight = 0;
+  let viewportWidth = 0;
+  let viewportHeight = 0;
+  let containerRect = null;
+  let dpr = 1;
   let cancelled = false;
-  let prevActualY = -1;
 
   try {
-    while (y < totalHeight && index < maxSlices) {
-      const targetY = Math.min(y, Math.max(0, totalHeight - viewportHeight));
-      const pct = Math.min(99, Math.round(((index + 1) * stepY / Math.max(1, totalHeight)) * 100));
+    await new Promise((r) => setTimeout(r, 120));
+    const settings = await getSettings();
+    await ensureContentScript(tab.id);
 
-      const scrollRes = await chrome.tabs.sendMessage(tab.id, {
-        action: 'FULLPAGE_SCROLL',
-        y: targetY,
-        hideFixedNow: index > 0 && settings.hideFixedElements !== false,
-        progress: pct
-      });
+    metrics = await chrome.tabs.sendMessage(tab.id, {
+      action: 'FULLPAGE_INIT',
+      hideFixed: settings.hideFixedElements !== false
+    });
 
-      if (scrollRes && scrollRes.cancelled) {
-        cancelled = true;
-        break;
+    if (!metrics || !metrics.ok) {
+      return { ok: false, error: 'Failed to inspect page dimensions' };
+    }
+
+    totalWidth = metrics.totalWidth;
+    totalHeight = metrics.totalHeight;
+    viewportWidth = metrics.viewportWidth;
+    viewportHeight = metrics.viewportHeight;
+    containerRect = metrics.containerRect || null;
+    dpr = metrics.dpr || 1;
+
+    const maxSlices = 60;
+    const viewHForSlice = containerRect ? Math.max(100, Math.floor(containerRect.height)) : Math.max(100, viewportHeight);
+    const stepY = viewHForSlice;
+    let y = 0;
+    let index = 0;
+    let prevActualY = -1;
+
+    try {
+      while (y < totalHeight && index < maxSlices) {
+        const targetY = Math.min(y, Math.max(0, totalHeight - viewHForSlice));
+        const pct = Math.min(99, Math.round(((index + 1) * stepY / Math.max(1, totalHeight)) * 100));
+
+        const scrollRes = await chrome.tabs.sendMessage(tab.id, {
+          action: 'FULLPAGE_SCROLL',
+          y: targetY,
+          hideFixedNow: index > 0 && settings.hideFixedElements !== false,
+          progress: pct
+        });
+
+        if (scrollRes && scrollRes.cancelled) {
+          cancelled = true;
+          break;
+        }
+
+        if (scrollRes && typeof scrollRes.totalHeight === 'number' && scrollRes.totalHeight > totalHeight) {
+          totalHeight = Math.min(60000, scrollRes.totalHeight);
+        }
+
+        const preset = IMAGE_QUALITY_PRESETS[settings.imageQualityPreset || 'normal'] || IMAGE_QUALITY_PRESETS.normal;
+        const waitMs = index === 0
+          ? 140
+          : Math.max(460, Number(settings.scrollDelayMs) || 420, preset.scrollDelayMs || 480);
+        await new Promise((r) => setTimeout(r, waitMs));
+
+        const [curActive] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+        if (!curActive || curActive.id !== tab.id) {
+          cancelled = true;
+          break;
+        }
+
+        await chrome.tabs.sendMessage(tab.id, { action: 'FULLPAGE_HIDE_UI', hidden: true });
+        await new Promise((r) => setTimeout(r, 30));
+
+        const dataUrl = await safeCaptureVisibleTab(tab.windowId, { format: 'png' });
+
+        await chrome.tabs.sendMessage(tab.id, { action: 'FULLPAGE_HIDE_UI', hidden: false });
+
+        const actualY = scrollRes ? scrollRes.actualY : targetY;
+        if (index > 0 && actualY === prevActualY) {
+          break;
+        }
+        prevActualY = actualY;
+        slices.push({ dataUrl, y: actualY });
+
+        if (actualY + viewHForSlice >= totalHeight - 2) {
+          break;
+        }
+        y += stepY;
+        index++;
       }
-
-      const preset = IMAGE_QUALITY_PRESETS[settings.imageQualityPreset || 'normal'] || IMAGE_QUALITY_PRESETS.normal;
-      const waitMs = Math.max(460, Number(settings.scrollDelayMs) || 420, preset.scrollDelayMs || 480);
-      await new Promise((r) => setTimeout(r, waitMs));
-
-      await chrome.tabs.sendMessage(tab.id, { action: 'FULLPAGE_HIDE_UI', hidden: true });
-      await new Promise((r) => setTimeout(r, 100));
-
-      const dataUrl = await safeCaptureVisibleTab(tab.windowId, { format: 'png' });
-
-      await chrome.tabs.sendMessage(tab.id, { action: 'FULLPAGE_HIDE_UI', hidden: false });
-
-      const actualY = scrollRes ? scrollRes.actualY : targetY;
-      if (index > 0 && actualY === prevActualY) {
-        break;
+    } finally {
+      try {
+        await chrome.tabs.sendMessage(tab.id, { action: 'FULLPAGE_CLEANUP' });
+      } catch {
       }
-      prevActualY = actualY;
-      slices.push({ dataUrl, y: actualY });
-
-      if (actualY + viewportHeight >= totalHeight - 2) {
-        break;
-      }
-      y += stepY;
-      index++;
     }
   } finally {
-    try {
-      await chrome.tabs.sendMessage(tab.id, { action: 'FULLPAGE_CLEANUP' });
-    } catch {
-      // Tab may have navigated away
-    }
+    activeFullPageTabs.delete(tab.id);
   }
 
   if (cancelled || slices.length === 0) {
@@ -623,6 +669,7 @@ async function captureFullPage(tab) {
     totalHeight,
     viewportWidth,
     viewportHeight,
+    containerRect,
     dpr,
     title: tab.title || 'Full Page Capture',
     url: tab.url || '',
@@ -954,6 +1001,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'AREA_SELECTED': {
           const tab = sender.tab || (await getActiveTab());
+          if (!tab) {
+            sendResponse({ ok: false, error: 'No active tab' });
+            break;
+          }
           await new Promise((r) => setTimeout(r, 90));
           const dataUrl = await safeCaptureVisibleTab(tab.windowId, { format: 'png' });
 
@@ -1062,6 +1113,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             engine: 'tab',
             recorderTabId: sender.tab ? sender.tab.id : memoryRecordingState.recorderTabId
           });
+          await broadcastHudState(updated);
           sendResponse({ ok: true, state: updated });
           break;
         }

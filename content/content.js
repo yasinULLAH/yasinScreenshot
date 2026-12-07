@@ -292,26 +292,151 @@
   // =========================================================================
   let fpState = null;
 
+  function collectDomElements(root, inShadow = false, out = []) {
+    if (!root || !root.querySelectorAll) return out;
+    const all = root.querySelectorAll('*');
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      if (el.id && el.id.startsWith('yasin-')) continue;
+      out.push({ el, inShadow });
+      if (el.shadowRoot) {
+        collectDomElements(el.shadowRoot, true, out);
+      }
+    }
+    return out;
+  }
+
+  function findInnerScrollContainer(vw, vh) {
+    let bestEl = null;
+    let bestArea = 0;
+    const all = document.body ? document.body.querySelectorAll('*') : [];
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      if (el.id && el.id.startsWith('yasin-')) continue;
+      if (el.scrollHeight <= el.clientHeight + 40) continue;
+      const style = window.getComputedStyle(el);
+      const oy = style.overflowY;
+      if (oy !== 'auto' && oy !== 'scroll' && oy !== 'overlay') continue;
+      if (style.visibility === 'hidden' || style.display === 'none') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < vw * 0.35 || rect.height < vh * 0.35) continue;
+      const area = rect.width * rect.height;
+      if (area > bestArea) {
+        bestArea = area;
+        bestEl = el;
+      }
+    }
+    return bestEl;
+  }
+
+  function hideFixedCandidate(state, el) {
+    if (!el || state.hiddenSet.has(el) || el === state.scrollContainer) return;
+    if (el.id && el.id.startsWith('yasin-')) return;
+    state.hiddenSet.add(el);
+    state.hiddenEls.push({
+      el,
+      visVal: el.style.getPropertyValue('visibility'),
+      visPri: el.style.getPropertyPriority('visibility'),
+      opVal: el.style.getPropertyValue('opacity'),
+      opPri: el.style.getPropertyPriority('opacity'),
+      peVal: el.style.getPropertyValue('pointer-events'),
+      pePri: el.style.getPropertyPriority('pointer-events')
+    });
+    el.style.setProperty('visibility', 'hidden', 'important');
+    el.style.setProperty('opacity', '0', 'important');
+    el.style.setProperty('pointer-events', 'none', 'important');
+  }
+
+  function scanAndHideFixed(state, includeAllFixed) {
+    if (!state.hideFixed) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const isMultiSlice = state.initialTotalHeight > vh * 1.05;
+    const nodes = collectDomElements(document.documentElement, false, []);
+
+    for (let i = 0; i < nodes.length; i++) {
+      const { el, inShadow } = nodes[i];
+      if (state.hiddenSet.has(el) || el === state.scrollContainer) continue;
+      if (state.scrollContainer && el.contains(state.scrollContainer)) continue;
+      const style = window.getComputedStyle(el);
+      const pos = style.position;
+      if (pos !== 'fixed' && pos !== 'sticky') continue;
+
+      if (includeAllFixed) {
+        hideFixedCandidate(state, el);
+        continue;
+      }
+
+      if (pos !== 'fixed') continue;
+      const outsideBody = document.body && !document.body.contains(el) && el !== document.documentElement;
+      if (inShadow || outsideBody) {
+        hideFixedCandidate(state, el);
+        continue;
+      }
+
+      if (isMultiSlice) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const isFloatingWidget = rect.top > 120 && rect.height < vh * 0.65;
+        const isRightEdgePill = rect.left > vw * 0.55 && rect.width < vw * 0.35 && rect.height < vh * 0.65 && rect.top > 72;
+        if (isFloatingWidget || isRightEdgePill) {
+          hideFixedCandidate(state, el);
+        }
+      }
+    }
+  }
+
   function initFullPage(hideFixed) {
     if (fpState) cleanupFullPage();
+
+    const styleEl = document.createElement('style');
+    styleEl.id = 'yasin-fp-style';
+    styleEl.textContent = `
+      html, body {
+        scroll-behavior: auto !important;
+        scrollbar-gutter: auto !important;
+      }
+      html, body, * {
+        scrollbar-width: none !important;
+      }
+      html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar {
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(styleEl);
 
     const origScrollX = window.scrollX;
     const origScrollY = window.scrollY;
     const origScrollBehavior = document.documentElement.style.scrollBehavior;
     document.documentElement.style.scrollBehavior = 'auto';
 
-    const fixedEls = [];
-    if (hideFixed) {
-      const all = document.querySelectorAll('*');
-      for (let i = 0; i < all.length; i++) {
-        const el = all[i];
-        if (el.id && el.id.startsWith('yasin-')) continue;
-        const style = window.getComputedStyle(el);
-        if (style.position === 'fixed' || style.position === 'sticky') {
-          fixedEls.push({ el, prevVisibility: el.style.visibility });
-        }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const docWidth = Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth || 0, vw);
+    const docHeight = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0, vh);
+
+    let scrollContainer = null;
+    let containerRect = null;
+    let origContainerScrollTop = 0;
+    let origContainerScrollLeft = 0;
+    let origContainerBehavior = '';
+
+    if (docHeight <= vh + 12) {
+      scrollContainer = findInnerScrollContainer(vw, vh);
+      if (scrollContainer) {
+        origContainerScrollTop = scrollContainer.scrollTop;
+        origContainerScrollLeft = scrollContainer.scrollLeft;
+        origContainerBehavior = scrollContainer.style.scrollBehavior;
+        scrollContainer.style.scrollBehavior = 'auto';
+        const r = scrollContainer.getBoundingClientRect();
+        containerRect = { left: r.left, top: r.top, width: r.width, height: r.height };
       }
     }
+
+    const totalWidth = docWidth;
+    const totalHeight = scrollContainer ? scrollContainer.scrollHeight : docHeight;
 
     const pill = document.createElement('div');
     pill.id = 'yasin-fullpage-pill';
@@ -331,25 +456,35 @@
     window.addEventListener('keydown', onEsc);
 
     fpState = {
+      styleEl,
       origScrollX,
       origScrollY,
       origScrollBehavior,
-      fixedEls,
-      fixedHidden: false,
+      scrollContainer,
+      containerRect,
+      origContainerScrollTop,
+      origContainerScrollLeft,
+      origContainerBehavior,
+      hideFixed: Boolean(hideFixed),
+      initialTotalHeight: totalHeight,
+      hiddenSet: new WeakSet(),
+      hiddenEls: [],
       pill,
       onEsc,
       isCancelled: () => cancelled
     };
 
-    const totalWidth = Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth || 0, window.innerWidth);
-    const totalHeight = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0, window.innerHeight);
+    if (hideFixed) {
+      scanAndHideFixed(fpState, false);
+    }
 
     return {
       ok: true,
       totalWidth,
       totalHeight,
-      viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight,
+      viewportWidth: vw,
+      viewportHeight: vh,
+      containerRect,
       dpr: window.devicePixelRatio || 1
     };
   }
@@ -358,28 +493,47 @@
     if (!fpState) return { ok: false };
     if (fpState.isCancelled()) return { ok: false, cancelled: true };
 
-    if (hideFixedNow && !fpState.fixedHidden) {
-      for (const item of fpState.fixedEls) {
-        item.el.style.visibility = 'hidden';
-      }
-      fpState.fixedHidden = true;
+    if (hideFixedNow && fpState.hideFixed) {
+      scanAndHideFixed(fpState, true);
     }
 
-    window.scrollTo(0, y);
+    let actualY = 0;
+    let totalHeight = fpState.initialTotalHeight;
+    if (fpState.scrollContainer) {
+      fpState.scrollContainer.scrollTop = y;
+      actualY = fpState.scrollContainer.scrollTop;
+      totalHeight = fpState.scrollContainer.scrollHeight;
+    } else {
+      window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+      actualY = window.scrollY;
+      totalHeight = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0, window.innerHeight);
+    }
+
     const txt = fpState.pill.querySelector('#yasin-fp-text');
     if (txt) txt.textContent = `Capturing Full Page… ${progress || 0}%`;
 
-    return { ok: true, actualY: window.scrollY, cancelled: fpState.isCancelled() };
+    return { ok: true, actualY, totalHeight, cancelled: fpState.isCancelled() };
   }
 
   function cleanupFullPage() {
     if (!fpState) return;
-    for (const item of fpState.fixedEls) {
-      item.el.style.visibility = item.prevVisibility;
+    for (const item of fpState.hiddenEls) {
+      if (item.visVal) item.el.style.setProperty('visibility', item.visVal, item.visPri);
+      else item.el.style.removeProperty('visibility');
+      if (item.opVal) item.el.style.setProperty('opacity', item.opVal, item.opPri);
+      else item.el.style.removeProperty('opacity');
+      if (item.peVal) item.el.style.setProperty('pointer-events', item.peVal, item.pePri);
+      else item.el.style.removeProperty('pointer-events');
+    }
+    if (fpState.scrollContainer) {
+      fpState.scrollContainer.scrollTop = fpState.origContainerScrollTop;
+      fpState.scrollContainer.scrollLeft = fpState.origContainerScrollLeft;
+      fpState.scrollContainer.style.scrollBehavior = fpState.origContainerBehavior;
     }
     window.scrollTo(fpState.origScrollX, fpState.origScrollY);
     document.documentElement.style.scrollBehavior = fpState.origScrollBehavior;
     window.removeEventListener('keydown', fpState.onEsc);
+    if (fpState.styleEl) fpState.styleEl.remove();
     fpState.pill.remove();
     fpState = null;
   }
@@ -512,16 +666,18 @@
 
     let hudStartedAt = cfg.startedAt || Date.now();
     let hudPaused = Boolean(cfg.paused);
+    let hudPausedAt = cfg.pausedAt || 0;
     let hudPausedAccum = cfg.pausedAccumMs || 0;
 
-    const timerTick = () => {
-      if (hudPaused) return;
-      const secs = (Date.now() - hudStartedAt - hudPausedAccum) / 1000;
+    const timerTick = (force = false) => {
+      if (hudPaused && !force) return;
+      const refNow = hudPaused && hudPausedAt > 0 ? hudPausedAt : Date.now();
+      const secs = (refNow - hudStartedAt - hudPausedAccum) / 1000;
       const el = toolbar.querySelector('#yasin-hud-timer');
       if (el) el.textContent = fmtHudTime(secs);
     };
-    timerTick();
-    const timerHandle = setInterval(timerTick, 500);
+    timerTick(true);
+    const timerHandle = setInterval(() => timerTick(false), 500);
 
     let draggingBar = false;
     let hasMovedBar = false;
@@ -747,12 +903,14 @@
       updateState: (st) => {
         if (st.startedAt) hudStartedAt = st.startedAt;
         if (st.pausedAccumMs !== undefined) hudPausedAccum = st.pausedAccumMs;
+        if (st.pausedAt !== undefined) hudPausedAt = st.pausedAt;
         if (st.paused !== undefined) {
           hudPaused = Boolean(st.paused);
           const pBtn = toolbar.querySelector('#yasin-hud-pause');
           const dot = toolbar.querySelector('#yasin-hud-dot');
           if (pBtn) pBtn.textContent = hudPaused ? 'Resume' : 'Pause';
           if (dot) dot.classList.toggle('paused', hudPaused);
+          timerTick(true);
         }
         if (st.muted !== undefined) {
           const mBtn = toolbar.querySelector('#yasin-hud-mute');
@@ -808,7 +966,19 @@
         return false;
       case 'FULLPAGE_HIDE_UI':
         if (fpState && fpState.pill) {
-          fpState.pill.style.display = msg.hidden ? 'none' : 'flex';
+          if (msg.hidden) {
+            fpState.pill.style.setProperty('display', 'none', 'important');
+            fpState.pill.style.setProperty('visibility', 'hidden', 'important');
+            fpState.pill.style.setProperty('opacity', '0', 'important');
+          } else {
+            fpState.pill.style.setProperty('display', 'flex', 'important');
+            fpState.pill.style.removeProperty('visibility');
+            fpState.pill.style.removeProperty('opacity');
+          }
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => sendResponse({ ok: true }));
+          });
+          return true;
         }
         sendResponse({ ok: true });
         return false;

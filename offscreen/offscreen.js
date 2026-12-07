@@ -181,7 +181,7 @@ async function acquireCapturedStream(sourceType, streamId, resPreset, fps, wantA
   try {
     return await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: baseAudio });
   } catch (err) {
-    if (wantAudio && sourceType === 'tab') {
+    if (wantAudio) {
       return await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: false });
     }
     throw err;

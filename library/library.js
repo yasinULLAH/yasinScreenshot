@@ -71,9 +71,6 @@ let currentModalDiskItems = [];
 
 async function saveCaptureToDisk(item, { forceAsk = false } = {}) {
   if (!item || !item.blob) return null;
-  if (!forceAsk && settings?.saveMode === 'custom_folder') {
-    await ensureCustomFolderAccessIfSelected(settings);
-  }
   settings = await getSettings();
   if (!forceAsk && settings?.saveMode === 'custom_folder') {
     await ensureCustomFolderAccessIfSelected(settings);

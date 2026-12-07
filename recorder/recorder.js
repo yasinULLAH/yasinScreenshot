@@ -276,7 +276,8 @@ async function acquireDisplayStream(resPreset, fps, wantSysAudio, desktopPick = 
         maxFrameRate: fps
       }
     };
-    const baseAudio = wantSysAudio && desktopPick.canRequestAudioTrack
+    const wantDeskAudio = Boolean(wantSysAudio && desktopPick.canRequestAudioTrack);
+    const baseAudio = wantDeskAudio
       ? {
           mandatory: {
             chromeMediaSource: 'desktop',
@@ -284,7 +285,14 @@ async function acquireDisplayStream(resPreset, fps, wantSysAudio, desktopPick = 
           }
         }
       : false;
-    return navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: baseAudio });
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: baseAudio });
+    } catch (err) {
+      if (wantDeskAudio) {
+        return await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: false });
+      }
+      throw err;
+    }
   }
   const displayConstraints = {
     video: {
@@ -741,7 +749,12 @@ function togglePause() {
   }
   chrome.runtime.sendMessage({
     action: 'RECORDING_STATE_UPDATE',
-    state: { active: true, paused: isPaused }
+    state: {
+      active: true,
+      paused: isPaused,
+      pausedAt: pauseStartedAt,
+      pausedAccumMs: pausedDuration
+    }
   });
 }
 

@@ -56,11 +56,24 @@ This project is inspired by the functionality and workflow design of **[Awesome 
 
 ## 2. Installation Guide (Chrome, Edge, Brave, Opera)
 
-1. Download **`yasin-screenshot-extension.zip`** from the [GitHub Releases](https://github.com/yasinULLAH/yasinScreenshot/releases) page (or extract your local copy) to a permanent folder on your computer (for example, `C:\Extensions\yasin-screenshot`).
-2. Open Google Chrome (or any Chromium browser) and go to `chrome://extensions`.
+### Direct Download & Automatic Versioned Releases
+- **Direct Download (Always Latest ZIP):** **[Download `yasin-screenshot-extension.zip`](https://github.com/yasinULLAH/yasinScreenshot/releases/latest/download/yasin-screenshot-extension.zip)**
+- **All Versioned Releases & Changelogs:** **[GitHub Releases](https://github.com/yasinULLAH/yasinScreenshot/releases)**
+- **Automatic Versioning on Every Commit:** Every push to `main` automatically increments the patch version in `manifest.json` (`v2.1.0` → `v2.1.1` → `v2.1.2` …), creates a matching Git tag, rebuilds and SHA-256 verifies `yasin-screenshot-extension.zip`, and publishes a new **Latest** GitHub Release automatically.
+
+### Step-by-Step Installation
+1. Download **`yasin-screenshot-extension.zip`** using the **[direct latest download link](https://github.com/yasinULLAH/yasinScreenshot/releases/latest/download/yasin-screenshot-extension.zip)** or from the **[GitHub Releases](https://github.com/yasinULLAH/yasinScreenshot/releases)** page, and extract it to a permanent folder on your computer (for example, `C:\Extensions\yasin-screenshot`).
+2. Open Google Chrome (or any Chromium browser such as Edge, Brave, or Opera) and go to `chrome://extensions`.
 3. Turn on **Developer mode** using the toggle in the top-right corner.
 4. Click **Load unpacked** and select the `yasin-screenshot` folder (the folder containing `manifest.json`).
 5. Click the puzzle-piece icon in the browser toolbar and click the **Pin** icon next to **Yasin Screenshot** for instant one-click access.
+
+### Quick Usage Guide
+- **Screenshots:** Click the pinned extension icon → **Capture** tab (or press `Alt+Shift+V` for Visible Part, `Alt+Shift+F` for Full Scrolling Page, `Alt+Shift+S` for Selected Area — drag past top/bottom edges, press `↑`/`↓`, scroll wheel, or click `▲`/`▼` to select areas taller than one screen).
+- **Annotate & Export:** Captures open directly in the **Annotation Studio** (`editor/`) where you can draw, blur/redact, add numbered steps, apply Beautify frames, and save as **PNG**, **JPG**, **WebP**, or **PDF** (or **Copy** / **Print**).
+- **Screen & Camera Recording:** Switch to the **Record** tab (or press `Alt+Shift+R`), pick **Desktop**, **This Tab**, **Custom Area**, or **Camera Only**, configure audio/webcam PiP/quality (`720p`/`1080p`/`4K`), and click **Start Recording**. When done, trim or export to **WebM**, **MP4**, or **Animated GIF** in the **Video Editor**.
+- **Save Location & Local Library:** Everything stays 100% local in **My Local Library** (`library/`) and saves to `Downloads/YasinScreenshot` or your linked **Custom PC Folder** (configure anytime via the popup **Change** button or **Settings → Storage & Save Location**).
+- **Updating Later:** Simply download the latest ZIP from the direct link above, extract it over your extension folder, and click the **Reload (↻)** icon on `chrome://extensions`.
 
 ---
 
@@ -101,7 +114,7 @@ This project is inspired by the functionality and workflow design of **[Awesome 
 | `video_editor/video_editor.html`, `.css`, `.js` | Client-side Video Player, Interactive Timeline Trimmer (`I`/`O` in/out, click-to-scrub, `Space` play/pause), Text/Timestamp Overlay Baker, Frame-to-Screenshot Extractor, Auto-Save on recording finish, Save Location banner (`Save As…`, `Show in Folder`, `Copy Path`), and WebM/MP4/Animated GIF exporter. |
 | `library/library.html`, `.css`, `.js` | On-device Local Library gallery with tabs (All, Screenshots, Videos, Starred), custom tags & tag filter strip, quick lightbox preview (`Save`, `Save As…`, `Edit`), batch multi-select download/delete, **Saved Files on Disk** viewer, per-card **Locate** button, live search, sorting, local file import, rename, download, and storage management. |
 | `options/options.html`, `.css`, `.js` | Comprehensive Settings, **Storage & Save Location Manager** (Downloads subfolder, Custom PC Folder linking & file browser, Folder Organization, Save As toggle, Saved Disk Files explorer), Screen Recorder Defaults (Mode, Tab Scope, Resolution, FPS, Format, Countdown, Mic, System Audio, Webcam PiP), Beautify Defaults, live filename & save-path preview, and JSON settings export/import. |
-| `.github/workflows/release.yml` & `.github/scripts/generate_release_notes.cjs` | Automated GitHub Actions release workflow that validates `manifest.json` & all JS modules, packages `yasin-screenshot-extension.zip`, and publishes/updates GitHub Releases with SHA-256 verification. |
+| `.github/workflows/release.yml` & `.github/scripts/generate_release_notes.cjs` | Automated GitHub Actions release workflow that validates `manifest.json` & all JS modules, **auto-increments the `manifest.json` patch version and tags on every push to `main`**, packages `yasin-screenshot-extension.zip`, and publishes a new GitHub Release with SHA-256 verification. |
 
 ---
 
@@ -243,7 +256,7 @@ Verified with an automated verification suite and CI/CD pipeline (`.github/workf
 - MV3 CSP compliance (zero inline scripts, zero inline handlers, zero `eval`) & 100% offline compliance (zero external URLs/fetches)
 - Complete HTML ↔ JS DOM ID cross-reference audit across all 7 UI pages
 - Full `chrome.runtime.sendMessage` and `chrome.tabs.sendMessage` contract audit
-- Automated GitHub Releases building `yasin-screenshot-extension.zip` with SHA-256 verification and installation instructions.
+- Automated GitHub Releases that auto-increment `manifest.json` patch versions (`v2.1.0` → `v2.1.1` …), tag each push on `main`, and build `yasin-screenshot-extension.zip` with SHA-256 verification and installation instructions.
 
 ---
 
@@ -278,13 +291,18 @@ Verified with an automated verification suite and CI/CD pipeline (`.github/workf
 
 ---
 
-## 2. انسٹال کرنے کا طریقہ
+## 2. انسٹال کرنے اور استعمال کرنے کا طریقہ
 
-1. `yasin-screenshot-extension.zip` فائل کو اپنے کمپیوٹر کے کسی محفوظ فولڈر میں Unzip کریں۔
-2. گوگل کروم (یا Edge / Brave) کھولیں اور ایڈریس بار میں `chrome://extensions` لکھ کر Enter دبائیں۔
+- **تازہ ترین ZIP فائل براہِ راست ڈاؤن لوڈ لنک:** **[`yasin-screenshot-extension.zip` ڈاؤن لوڈ کریں](https://github.com/yasinULLAH/yasinScreenshot/releases/latest/download/yasin-screenshot-extension.zip)**
+- **تمام ورژنز دیکھنے کے لیے:** **[GitHub Releases](https://github.com/yasinULLAH/yasinScreenshot/releases)**
+- **خودکار ورژن اپڈیٹ:** GitHub پر `main` برانچ میں ہر نئے commit کے بعد `manifest.json` کا ورژن خودکار بڑھ جاتا ہے (`v2.1.0` → `v2.1.1` → `v2.1.2` …) اور نئی ZIP فائل خود بخود Latest Release میں شائع ہو جاتی ہے۔
+
+1. اوپر دیے گئے براہِ راست لنک سے `yasin-screenshot-extension.zip` ڈاؤن لوڈ کر کے اپنے کمپیوٹر کے کسی محفوظ فولڈر میں Unzip کریں۔
+2. گوگل کروم (یا Edge / Brave / Opera) کھولیں اور ایڈریس بار میں `chrome://extensions` لکھ کر Enter دبائیں۔
 3. دائیں کونے میں اوپر **Developer mode** کو آن (On) کریں۔
 4. **Load unpacked** بٹن پر کلک کریں اور Unzip کیا ہوا `yasin-screenshot` فولڈر منتخب کریں (جس کے اندر `manifest.json` موجود ہو)۔
 5. کروم کے اوپر پزل آئیکن پر کلک کر کے **Yasin Screenshot** کو **Pin** کر لیں تاکہ ہمیشہ سامنے رہے۔
+6. **مختصر استعمال:** پاپ اپ کھول کر **Capture** ٹیب سے اسکرین شاٹ لیں (`Alt+Shift+V` نظر آنے والا حصہ، `Alt+Shift+F` پورا لمبا صفحہ، `Alt+Shift+S` منتخب کردہ یا لمبا اسکرولنگ حصہ)، اور **Record** ٹیب (`Alt+Shift+R`) سے اسکرین یا کیمرہ ریکارڈ کریں۔ اپڈیٹ کرنے کے لیے نئی ZIP پرانے فولڈر میں Unzip کر کے `chrome://extensions` پر **Reload (↻)** دبائیں۔
 
 ---
 

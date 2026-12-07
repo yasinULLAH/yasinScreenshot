@@ -11,8 +11,13 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
 jobs:
   build-and-release:
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') && !startsWith(github.event.head_commit.message, 'chore(release):') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -30,19 +35,55 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8'));"
           find . -name '*.js' -not -path './.git/*' -not -path './.github/*' -print0 | xargs -0 -n1 node --check
 
-      - name: Extract extension metadata and version
+      - name: Auto-bump version and tag on main push
         id: meta
         run: |
-          VERSION=$(node -p "require('./manifest.json').version")
-          NAME=$(node -p "require('./manifest.json').short_name || require('./manifest.json').name")
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION=$(node -p "require('./manifest.json').version")
             TAG="${GITHUB_REF#refs/tags/}"
+            RELEASE_SHA="${GITHUB_SHA}"
           else
+            VERSION=$(node -e "
+              const fs = require('fs');
+              const { execFileSync } = require('child_process');
+              const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+              const parts = String(m.version || '2.1.0').split('.').map((n) => parseInt(n, 10) || 0);
+              while (parts.length < 3) parts.push(0);
+              let [maj, min, pat] = parts;
+              pat += 1;
+              if (pat > 65535) { min += 1; pat = 0; }
+              if (min > 65535) { maj += 1; min = 0; }
+              const tagExists = (t) => {
+                try {
+                  execFileSync('git', ['rev-parse', '-q', '--verify', 'refs/tags/' + t], { stdio: 'ignore' });
+                  return true;
+                } catch {
+                  return false;
+                }
+              };
+              while (tagExists('v' + maj + '.' + min + '.' + pat)) {
+                pat += 1;
+                if (pat > 65535) { min += 1; pat = 0; }
+              }
+              const next = maj + '.' + min + '.' + pat;
+              m.version = next;
+              fs.writeFileSync('manifest.json', JSON.stringify(m, null, 2) + '\n', 'utf8');
+              process.stdout.write(next);
+            ")
             TAG="v${VERSION}"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add manifest.json
+            git commit -m "chore(release): bump version to ${TAG} [skip ci]"
+            git tag -a "$TAG" -m "Release ${TAG}"
+            git push origin HEAD:main "refs/tags/${TAG}"
+            RELEASE_SHA=$(git rev-parse HEAD)
           fi
+          NAME=$(node -p "require('./manifest.json').short_name || require('./manifest.json').name")
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "sha=${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Package yasin-screenshot-extension.zip
         run: |
@@ -84,13 +125,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          TITLE="Yasin Screenshot v${{ steps.meta.outputs.version }}"
+          TITLE="Yasin Screenshot ${TAG}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" yasin-screenshot-extension.zip --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes-file release_notes.md
+            gh release edit "$TAG" --title "$TITLE" --notes-file release_notes.md --latest
           else
             gh release create "$TAG" yasin-screenshot-extension.zip \
               --title "$TITLE" \
               --notes-file release_notes.md \
-              --target "${{ github.sha }}"
+              --target "${{ steps.meta.outputs.sha }}" \
+              --latest
           fi

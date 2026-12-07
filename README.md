@@ -86,20 +86,21 @@ This project is inspired by the functionality and workflow design of **[Awesome 
 | :--- | :--- |
 | `manifest.json` | Manifest V3 definition (`v2.1.0`), permissions (`activeTab`, `tabs`, `scripting`, `storage`, `downloads`, `contextMenus`, `unlimitedStorage`, `notifications`, `tabCapture`, `desktopCapture`, `offscreen`), keyboard commands, icons, and service worker registration. |
 | `icons/icon16.png` – `icon128.png` | Custom supersampled PNG brand icons for toolbar, extension manager, and notifications. |
-| `lib/settings.js` | Default configuration schema, `chrome.storage.local` persistence, Light/Dark/System theme applier, date/time formatter, filename sanitizer & template expander, byte/duration formatters, custom modal helpers (`showConfirmDialog` / `showPromptDialog`), and resolution/bitrate presets. |
-| `lib/storage.js` | Promise-based IndexedDB engine (`YasinScreenshotLocalDB`) with two stores: `captures` (persistent local screenshots, GIFs, & videos with thumbnails, tags, and metadata) and `staging` (high-capacity transfer buffer for full-page slices, cropped frames, and video snapshots). |
+| `lib/settings.js` | Default configuration schema (`settingsVersion: 3`), `chrome.storage.local` persistence, Light/Dark/System theme applier, date/time formatter, filename sanitizer & template expander, byte/duration formatters, custom modal helpers (`showConfirmDialog` / `showPromptDialog`), image quality presets (`IMAGE_QUALITY_PRESETS`), and resolution/bitrate presets. |
+| `lib/storage.js` | Promise-based IndexedDB engine (`YasinScreenshotLocalDB` v2) with four stores: `captures` (persistent local screenshots, GIFs, & videos with thumbnails, tags, saved paths, and metadata), `staging` (high-capacity transfer buffer for full-page slices, cropped frames, and video snapshots), `handles` (linked Custom PC Folder directory handles), and `exportHistory` (disk save/export logs). |
+| `lib/save_location.js` | Local Save Location & Disk File Manager supporting Chrome `Downloads` subfolders, custom PC folder linking via File System Access API (`showDirectoryPicker`), folder organization (`By Type`, `By Date`, `By Type & Date`, `None`), optional Save As prompt, saved file inspection, folder reveal/open, and missing-log pruning. |
 | `lib/pdf_export.js` | Zero-dependency pure JavaScript PDF 1.4 binary generator supporting Single-Page Fit and Auto Multi-Page A4 tiling for long full-page screenshots. |
 | `lib/gif_export.js` | Pure client-side Animated GIF89a encoder with 256-color Global Color Table and LZW compression for exporting trimmed recordings as looping GIFs offline. |
 | `lib/theme.css` | Shared light-first design tokens, full Dark Mode theme variables, buttons, badges, custom modals, and toast notifications. |
-| `background/service_worker.js` | Central MV3 coordinator for all capture modes, full-page scroll orchestration, delayed countdowns, context menus, keyboard shortcuts, live recording state, offscreen lifecycle, desktop capture tab orchestration, and toolbar `REC` / `II` badge updates. |
-| `offscreen/offscreen.html`, `.js` | MV3 Offscreen Document engine for silent zero-tab `tabCapture`, Custom Area, and Camera recordings, Canvas PiP compositing, and `AudioContext` tab audio passthrough. |
-| `content/content.js` & `content.css` | Idempotent in-page overlays: Selected Area drag/resize box (for both screenshots & custom-area video recording), Full-Page smart scroll & fixed/sticky header hiding, Visual Countdown overlay, and Draggable + Collapsible Live On-Screen Recording Annotation HUD with Laser Pointer & click ripples. |
-| `popup/popup.html`, `.css`, `.js` | Dual-tab (**Capture** & **Record**) extension popup, **Tab Capture Scope** selector, live recording control banner (Pause, Mute, Snapshot, Discard, Stop), Recent Captures quick-strip, quick toggles, library counter, and theme switcher. |
-| `editor/editor.html`, `.css`, `.js` | Complete HTML5 Canvas Screenshot Annotation & Editing Studio (19 tools including Magnifier Loupe & Eyedropper, transforms, 6 Beautify gradient frames, URL/timestamp banner, opacity/dashed/layer ordering, unlimited undo/redo, PNG/JPG/WebP/PDF/Clipboard/Print export). |
-| `recorder/recorder.html`, `.css`, `.js`, `timer_worker.js` | Dedicated Screen & Camera Recorder Studio with direct zero-copy video track pass-through, Web Worker unthrottled Canvas PiP compositing (`timer_worker.js`), `AudioContext` Mic+System audio mixer, live VU meter, snapshot grabber, and Desktop/Window Screenshot capture flow. |
-| `video_editor/video_editor.html`, `.css`, `.js` | Client-side Video Player, Interactive Timeline Trimmer (`I`/`O` in/out, click-to-scrub, `Space` play/pause), Text/Timestamp Overlay Baker, Frame-to-Screenshot Extractor, and WebM/MP4/Animated GIF exporter. |
-| `library/library.html`, `.css`, `.js` | On-device Local Library gallery with tabs (All, Screenshots, Videos, Starred), custom tags & tag filter strip, quick lightbox preview, batch multi-select download/delete, live search, sorting, local file import, rename, download, and storage management. |
-| `options/options.html`, `.css`, `.js` | Comprehensive Settings & Shortcuts page including Screen Recorder Defaults (Mode, Tab Scope, Resolution, FPS, Format, Countdown, Mic, System Audio, Webcam PiP), Beautify Defaults, live filename preview, and JSON settings export/import. |
+| `background/service_worker.js` | Central MV3 coordinator for all capture modes, full-page & long-area scroll orchestration, delayed countdowns, context menus, keyboard shortcuts, live recording state, offscreen lifecycle, desktop capture tab orchestration, clickable save notifications, and toolbar `REC` / `II` badge updates. |
+| `offscreen/offscreen.html`, `.js` | MV3 Offscreen Document engine for silent zero-tab `tabCapture`, Custom Area, and Camera recordings, Canvas PiP compositing, desktop/tab audio fallback, and `AudioContext` tab audio passthrough. |
+| `content/content.js` & `content.css` | Idempotent in-page overlays: Selected Area drag/resize box with **Long Scrolling Area** auto-scroll, `↑`/`↓` arrow & `▲`/`▼` toolbar extend controls (plus fixed-viewport custom-area video recording), Full-Page smart scroll with Shadow DOM/extension overlay, scrollbar, & floating widget hiding + SPA inner scroll container support, Visual Countdown overlay, and Draggable + Collapsible Live On-Screen Recording Annotation HUD with Laser Pointer & click ripples. |
+| `popup/popup.html`, `.css`, `.js` | Dual-tab (**Capture** & **Record**) extension popup, **Tab Capture Scope** selector, live recording control banner (Pause with accurate frozen timer, Mute, Snapshot, Discard, Stop), **Screenshot Quality** selector (`Low`–`Highest`), **Save Location** strip (`Open Folder` & `Change`), Recent Captures quick-strip, quick toggles, library counter, and theme switcher. |
+| `editor/editor.html`, `.css`, `.js` | Complete HTML5 Canvas Screenshot Annotation & Editing Studio (19 tools including Magnifier Loupe & Eyedropper, transforms, 6 Beautify gradient frames, URL/timestamp banner, opacity/dashed/layer ordering, export quality presets, Saved Path banner, `Save As…` & custom folder support, unlimited undo/redo, PNG/JPG/WebP/PDF/Clipboard/Print export). |
+| `recorder/recorder.html`, `.css`, `.js`, `timer_worker.js` | Dedicated Screen & Camera Recorder Studio with direct zero-copy video track pass-through, Web Worker unthrottled Canvas PiP compositing (`timer_worker.js`), `AudioContext` Mic+System audio mixer (with video-only fallback), live VU meter, snapshot grabber, and Desktop/Window Screenshot capture flow. |
+| `video_editor/video_editor.html`, `.css`, `.js` | Client-side Video Player, Interactive Timeline Trimmer (`I`/`O` in/out, click-to-scrub, `Space` play/pause), Text/Timestamp Overlay Baker, Frame-to-Screenshot Extractor, Auto-Save on recording finish, Save Location banner (`Save As…`, `Show in Folder`, `Copy Path`), and WebM/MP4/Animated GIF exporter. |
+| `library/library.html`, `.css`, `.js` | On-device Local Library gallery with tabs (All, Screenshots, Videos, Starred), custom tags & tag filter strip, quick lightbox preview (`Save`, `Save As…`, `Edit`), batch multi-select download/delete, **Saved Files on Disk** viewer, per-card **Locate** button, live search, sorting, local file import, rename, download, and storage management. |
+| `options/options.html`, `.css`, `.js` | Comprehensive Settings, **Storage & Save Location Manager** (Downloads subfolder, Custom PC Folder linking & file browser, Folder Organization, Save As toggle, Saved Disk Files explorer), Screen Recorder Defaults (Mode, Tab Scope, Resolution, FPS, Format, Countdown, Mic, System Audio, Webcam PiP), Beautify Defaults, live filename & save-path preview, and JSON settings export/import. |
 | `.github/workflows/release.yml` & `.github/scripts/generate_release_notes.cjs` | Automated GitHub Actions release workflow that validates `manifest.json` & all JS modules, packages `yasin-screenshot-extension.zip`, and publishes/updates GitHub Releases with SHA-256 verification. |
 
 ---
@@ -110,21 +111,25 @@ This project is inspired by the functionality and workflow design of **[Awesome 
 - **Primary Tabs**: Switch seamlessly between **Capture** and **Record**. You can set either tab as the default opening tab in **Settings → Default Popup Tab**.
 - **Tab Capture Scope (`This Tab` Mode)**: Choose between **This Tab Only** (silent zero-tab recording) or **Tab + Dialogs & Opened Tabs** (captures the tab along with browser dialog windows, popups, and child tabs opened from it).
 - **Header Controls**: One-click buttons to open **My Local Library**, toggle **Light/Dark Theme** (syncs immediately across all extension pages via `chrome.storage.local`), and open **Settings**.
-- **Active Recording Banner**: Whenever a recording is running, reopening the popup automatically transforms the top area into a live **Recording Control Banner** showing a pulsing red dot, elapsed timer, **Snap**, **Mic Mute**, **Pause / Resume**, **Discard**, and **Stop** buttons.
+- **Active Recording Banner**: Whenever a recording is running, reopening the popup automatically transforms the top area into a live **Recording Control Banner** showing a pulsing red dot, accurate elapsed timer (freezing cleanly while paused), **Snap**, **Mic Mute**, **Pause / Resume**, **Discard**, and **Stop** buttons.
+- **Screenshot Quality & Quick Toggles**: Choose **Screenshot Quality** (**Low**, **Normal**, **High**, **Highest**) directly in the popup alongside **Skip annotating (Quick Save)** and **Stamp timestamp & page URL**.
 - **Recent Captures Strip**: Quick-launch strip of your 3 most recent local screenshots or videos right inside the popup.
+- **Save Location Strip**: Displays your active destination (`Downloads/YasinScreenshot` or linked `PC Folder: ...`) with one-click **Open Folder** and **Change** buttons.
 - **Footer**: Displays the live count of items stored in **My Local Library** and a direct **Shortcuts** link to `chrome://extensions/shortcuts`.
 
 ### 4.2 Screen Capture Engine (7 Capture Modes)
 1. **Visible Part (`Alt+Shift+V`)**: Captures the currently visible browser viewport as lossless PNG.
-   - *Effect*: If **Skip annotating (Quick Save)** is enabled, downloads immediately to your Downloads folder and shows a notification. Otherwise stages the image in IndexedDB and opens the **Annotation Studio**.
+   - *Effect*: If **Skip annotating (Quick Save)** is enabled, downloads immediately to your configured Downloads folder (honoring your chosen image format and quality preset) and shows a clickable notification to reveal the saved file. Otherwise stages the image in IndexedDB and opens the **Annotation Studio**.
 2. **Full Page (`Alt+Shift+F`)**: Scrolls automatically from top to bottom of the webpage, capturing each viewport slice.
-   - *Smart Fixed/Sticky Handling*: When **Hide Fixed / Sticky Headers** is enabled in Settings, `position: fixed` and `position: sticky` navbars are captured on the first slice and cleanly hidden for subsequent slices so headers never repeat down the image—then restored when finished.
-   - *Progress Pill & Cancel*: Displays a floating percentage pill with a **Cancel** button (or press `Esc`) that restores your original scroll position cleanly.
-   - *Effect*: All slices are transferred via IndexedDB staging and stitched pixel-perfectly on an HTML5 Canvas inside the **Annotation Studio**.
-3. **Selected Area (`Alt+Shift+S`)**: Injects an interactive dimmed overlay with crosshair selection, 8 drag-to-resize handles, live pixel dimensions (`W × H px`), and a floating action bar:
-   - **Capture & Edit**: Crops the exact region (accounting for HiDPI `devicePixelRatio`) and opens it in the Annotation Studio.
-   - **Copy**: Crops and copies the PNG directly to the system clipboard immediately.
-   - **Download**: Crops and downloads directly to disk.
+   - *Smart Fixed/Sticky, Shadow DOM & Scrollbar Handling*: When **Hide Fixed / Sticky Headers** is enabled in Settings, `position: fixed` and `position: sticky` headers are captured on the first slice and cleanly hidden for subsequent slices (including elements that become sticky mid-scroll), while **Shadow DOM third-party extension/app overlays**, **floating corner/right-side widgets**, and **page scrollbars** are cleanly suppressed across slices and restored when finished.
+   - *SPA Inner Scroll Container & Dynamic Height Support*: Automatically detects large inner scrollable containers on single-page web apps when the main window does not scroll, and adapts to lazy-loaded height growth during scrolling.
+   - *Progress Pill & Cancel*: Displays a floating percentage pill with a **Cancel** button (or press `Esc`) that is guaranteed hidden before every capture frame and restores your original scroll position cleanly.
+   - *Effect*: All slices are transferred via IndexedDB staging and stitched pixel-perfectly (with overlap cropping) on an HTML5 Canvas inside the **Annotation Studio**.
+3. **Selected Area (`Alt+Shift+S`) — Single & Long Scrolling Area Capture**: Injects an interactive dimmed overlay with crosshair selection, 8 drag-to-resize handles, live pixel dimensions (`W × H px`, plus `(Scroll)` indicator when spanning beyond one screen), and a viewport-pinned floating action bar:
+   - **Auto-Scroll & Extend**: Dragging past the top or bottom Chrome viewport edge smoothly auto-scrolls the page to expand your selection; you can also press `↑` / `↓` / `PageUp` / `PageDown` keys (even while holding the mouse button), scroll the mouse wheel, or click the toolbar **`▲` / `▼`** buttons to scroll and capture areas taller than a single viewport.
+   - **Capture & Edit**: Captures single-screen selections instantaneously or runs scrolling slice capture across multi-screen selections, cropping cleanly in the Annotation Studio.
+   - **Copy**: Crops (or stitches & crops for long selections) and copies the PNG directly to the system clipboard immediately (opening in the Editor automatically if clipboard activation expires after scrolling).
+   - **Download**: Crops (or stitches & crops for long selections) and downloads directly to disk.
    - **Cancel** (or `Esc`): Closes the overlay cleanly with zero side effects.
 4. **Visible Part After Delay (3s / 5s / 10s)**: Displays a sleek glassmorphic countdown overlay (`3… 2… 1…`) so you can open dropdown menus, hover tooltips, or hover states before the capture triggers.
 5. **Entire Screen & App Window**: Opens the Desktop Capture flow using `getDisplayMedia` so you can capture any monitor or desktop application window outside Chrome (works even on restricted `chrome://` pages).
@@ -161,7 +166,8 @@ Every tool—including features typically gated behind paid plans—is unlocked 
 - **Layer Ordering, History, Viewport & Export**:
   - **Layer Ordering (`↑ Front` / `↓ Back`)**, **Duplicate (`Ctrl+D`)**, **Arrow-Key Nudging (`1px` / `Shift+Arrow 10px`)**, **Unlimited Undo (`Ctrl+Z`) & Redo (`Ctrl+Y` / `Ctrl+Shift+Z`)**, **Clear All Annotations**.
   - **Zoom In / Out / Fit to Screen (`+`, `-`, `0`, `Ctrl+Scroll Wheel`)**.
-  - **Export**: **PNG** (lossless), **JPG** (white-flattened with configured quality), **WebP**, **PDF** (pure client-side PDF 1.4, single page or auto multi-page A4), **Copy to Clipboard (`Ctrl+Shift+C`)**, **Print** (clean print CSS hides all toolbars and scales to fit), and **Save to Local Library (`Ctrl+S`)**.
+  - **Export**: **Export Quality Preset** selector (`Low`, `Normal`, `High`, `Highest`), **PNG** (lossless), **JPG** (white-flattened with configured quality), **WebP**, **PDF** (pure client-side PDF 1.4, single page or auto multi-page A4), **Save As…** (direct OS file dialog), **Copy to Clipboard (`Ctrl+Shift+C`)**, **Print** (clean print CSS hides all toolbars and scales to fit), and **Save to Local Library (`Ctrl+S`)**.
+  - **Save Location & Path Banner**: Writes directly to your linked **Custom PC Folder** or organized **Downloads** subfolder, then displays an interactive **Saved Path Banner** with **Show in Folder / Open Folder Explorer**, **Copy Path**, and **Change Location** actions.
 
 ### 4.4 Local Screen & Camera Recorder Studio (`offscreen/` & `recorder/`)
 - **4 Recording Modes**:
@@ -170,7 +176,7 @@ Every tool—including features typically gated behind paid plans—is unlocked 
   3. **Custom Area**: Interactive on-page drag-to-select recording region (zero-tab via `offscreen/`), or preset/slider crop in Studio Mode.
   4. **Camera Only**: Mirrored webcam recording for face-to-camera explainers.
 - **Quality & Format**: **720p HD** (`3.5 Mbps`), **1080p Full HD** (`6 Mbps`), **4K Ultra HD** (`14 Mbps`); **30 FPS** or **60 FPS**; **WebM (VP9/VP8)** or **MP4 (H.264 when supported by browser)**.
-- **Audio Mixing**: Uses Web `AudioContext` to cleanly mix **Microphone Audio** (with device selector, echo cancellation & noise suppression) and **System / Tab Audio** (with live speaker passthrough during `tabCapture`) into one synchronized track, monitored by a real-time **Audio Input Level VU Meter**.
+- **Audio Mixing**: Uses Web `AudioContext` to cleanly mix **Microphone Audio** (with device selector, echo cancellation & noise suppression) and **System / Tab Audio** (with live speaker passthrough during `tabCapture`, plus automatic video-only retry if desktop/tab audio is unavailable) into one synchronized track, monitored by a real-time **Audio Input Level VU Meter**.
 - **Webcam Picture-in-Picture (PiP)**: Composites your mirrored webcam live onto the recorded video canvas using an unthrottled Web Worker / interval timer (`timer_worker.js`) in **Circle** or **Rounded Rect** shape (`Small`, `Medium`, `Large`) at any of the 4 screen corners.
 - **Live Controls**: Countdown (`Off`, `3s`, `5s`, `10s`), **Pause / Resume**, **Mute / Unmute Mic**, **Take Snapshot** (grabs a live PNG frame straight into the Annotation Studio without interrupting the recording!), **Stop & Open Video Editor**, and **Discard**.
 - **Toolbar Badge Sync**: Updates the Chrome extension icon badge to red `REC` while recording and amber `II` while paused.
@@ -185,28 +191,31 @@ Opens automatically when a recording finishes (or when opening any video from My
 - **Playback Controls**: Native video player + **Playback Speed** (`0.5x`, `1.0x`, `1.25x`, `1.5x`, `2.0x`), **`Space`** Play/Pause, **`←` / `→`** 0.5s frame stepping, and live playhead timer.
 - **Interactive Timeline Trimmer**: Click anywhere on the visual timeline track to scrub, set **In (`I`) / Out (`O`)** at the playhead, adjust Start & End range sliders with live duration readout, and **Preview Trim Range**.
 - **Video Annotation Overlay & Audio**: Add a **Caption / Watermark Text** (Top or Bottom center), toggle a running **Timestamp Overlay** baked directly into the exported video, or **Mute Audio in Export**.
-- **100% Local Export (`WebM` / `MP4` / `Animated GIF`)**: Re-encodes the trimmed/annotated range locally in-browser via Canvas + `captureStream` + `MediaRecorder` — or exports a looping **Animated GIF89a** (`8–15 FPS`, `480/640/800 px` max width) via `lib/gif_export.js` — and automatically saves the result to **My Local Library** and downloads it to disk.
+- **100% Local Export (`WebM` / `MP4` / `Animated GIF`)**: Re-encodes the trimmed/annotated range locally in-browser via Canvas + `captureStream` + `MediaRecorder` — or exports a looping **Animated GIF89a** (`8–15 FPS`, `480/640/800 px` max width) via `lib/gif_export.js` — and automatically saves the result to **My Local Library** and downloads it to your configured save destination.
+- **Auto-Save & Save Location Controls**: Automatically saves finished recordings to disk when **Auto-Download Recordings** is enabled, provides **Save As…** alongside **Download Original**, and displays the saved disk path with **Show in Folder**, **Copy Path**, and **Change Location** actions.
 - **Grab Frame**: Captures the exact video frame at the current playhead and opens it immediately in the **Screenshot Annotation Studio**.
 - **Rename, Download Original, or Delete**.
 
 ### 4.7 My Local Library (`library/`)
 Replaces cloud workspaces with a fast, private on-device IndexedDB dashboard:
 - **Filter Tabs**: **All**, **Screenshots**, **Videos**, and **★ Starred** (with live counts).
-- **Tags & Quick Lightbox Preview**: Add custom comma-separated tags (`Tags`), filter via the dynamic **Tag Strip**, and click any card thumbnail to open a full-screen **Lightbox Preview** (`Esc` to close).
+- **Tags & Quick Lightbox Preview**: Add custom comma-separated tags (`Tags`), filter via the dynamic **Tag Strip**, and click any card thumbnail to open a full-screen **Lightbox Preview** (`Save`, `Save As…`, `Edit`, `Esc` to close).
+- **Saved Files on Disk & Locate**: Tracks each item's saved disk path with a per-card **Locate** button, top **Open Save Folder** / **Saved Files on Disk** modal (search, **Show in Folder**, **Open**, **Copy Path**, prune moved/missing log entries, or clear export logs), and **Change Save Location** shortcut.
 - **Batch Multi-Select**: Select multiple items to **Batch Download** or **Batch Delete** in one click.
 - **Search & Sort**: Instant search across titles, source URLs, and tags; sort by **Newest First**, **Oldest First**, **Name (A–Z)**, or **Largest First**.
 - **Storage Meter**: Displays exact item count and total MB/KB stored locally on-device, plus **Clear All Local Captures**.
 - **Card Actions**: Click any thumbnail or **Edit** to reopen in the Screenshot Editor or Video Editor; **Save** to download; **Tags**; **Rename**; **Star**; or **Del** to remove.
 - **Import Image / Video**: Import existing local images or videos into your library (with automatic video thumbnail extraction).
 
-### 4.8 Settings, Shortcuts & JSON Backup (`options/`)
+### 4.8 Settings, Storage Manager, Shortcuts & JSON Backup (`options/`)
 Every setting persists locally in `chrome.storage.local` and takes effect immediately across all modules:
 - **General**: Default Popup Tab (`Capture` / `Record`), Theme (`Light` / `Dark` / `System`), Beautify Backdrop & Window Frame defaults, Right-Click Context Menus toggle (dynamically rebuilds Chrome context menus on change), Auto-Save to Local Library toggle.
-- **Screenshot**: Default Image Format (`PNG` / `JPG` / `WebP`), Quality Slider (`60%–100%`), PDF Layout (`Auto` / `Single Page` / `A4 Multi-Page`), Auto-Download, Skip Annotating, Auto-Copy to Clipboard, Delayed Capture Countdown (`3s` / `5s` / `10s`), Hide Fixed/Sticky Headers, Full-Page Scroll Delay (`300–1200 ms`).
-- **Naming & Timestamp**: Auto-stamp Timestamp & URL toggle, custom **Date/Time Format** (`YYYY`, `MM`, `DD`, `HH`, `hh`, `mm`, `ss`, `A`), custom **Filename Template** (`{date}`, `{time}`, `{title}`, `{domain}`) with live preview.
+- **Screenshot**: Default Image Format (`PNG` / `JPG` / `WebP`), **Quality Preset (`Low`, `Normal`, `High`, `Highest`)**, Quality Slider (`60%–100%`), PDF Layout (`Auto` / `Single Page` / `A4 Multi-Page`), Auto-Download, Skip Annotating, Auto-Copy to Clipboard, Delayed Capture Countdown (`3s` / `5s` / `10s`), Hide Fixed/Sticky Headers (including Shadow DOM overlays & scrollbars), Full-Page Scroll Delay (`300–1200 ms`).
+- **Storage & Save Location Manager (`#storage-location`)**: Choose **Save Destination Mode** (**Chrome Downloads Subfolder** or **Custom PC Folder** via `showDirectoryPicker` with **Grant Access**, **Unlink**, and in-page **Custom Folder File Explorer** to preview/copy/delete files), configure **Downloads Subfolder** and **Folder Organization** (**By Type**, **By Date**, **By Type & Date**, or **Flat**), toggle **Always show Save As dialog** and **Auto-Download Recordings**, and browse/reveal/prune the **Saved Local Files** log.
+- **Naming & Timestamp**: Auto-stamp Timestamp & URL toggle, custom **Date/Time Format** (`YYYY`, `MM`, `DD`, `HH`, `hh`, `mm`, `ss`, `A`), custom **Filename Template** (`{date}`, `{time}`, `{title}`, `{domain}`) with live filename and save-path preview.
 - **Screen Recorder Defaults**: Default Recording Mode (`Desktop`, `This Tab`, `Custom Area`, `Camera Only`), Default This Tab Scope (`This Tab Only` / `Tab + Dialogs & Opened Tabs`), Resolution (`720p`, `1080p`, `4K`), FPS (`30`, `60`), Format (`WebM`, `MP4`), Recording Countdown, Microphone toggle, System/Tab Audio toggle, Embed Webcam toggle, Webcam Shape/Size/Corner/Mirror, Live Drawing Toolbar toggle.
 - **Keyboard Shortcuts**: Lists all 4 built-in commands with a direct button to customize them in `chrome://extensions/shortcuts`.
-- **Backup & Maintenance**: Export/Import Settings as JSON, view local storage usage, Reset Defaults, or Clear Local Library.
+- **Backup & Maintenance**: Export/Import Settings as JSON, view local storage usage (split by screenshots vs recordings), Reset Defaults, or Clear Local Library.
 
 ---
 
@@ -230,7 +239,7 @@ Every setting persists locally in `chrome.storage.local` and takes effect immedi
 
 Verified with an automated verification suite and CI/CD pipeline (`.github/workflows/release.yml`):
 - Manifest V3 schema & asset integrity (`v2.1.0`)
-- Node.js syntax verification (`node --check`) across all 14 JS modules
+- Node.js syntax verification (`node --check`) across all 15 JS modules
 - MV3 CSP compliance (zero inline scripts, zero inline handlers, zero `eval`) & 100% offline compliance (zero external URLs/fetches)
 - Complete HTML ↔ JS DOM ID cross-reference audit across all 7 UI pages
 - Full `chrome.runtime.sendMessage` and `chrome.tabs.sendMessage` contract audit
@@ -241,8 +250,12 @@ Verified with an automated verification suite and CI/CD pipeline (`.github/workf
 ### 3.1–3.7 اردو اپڈیٹ خلاصہ (v2.1.0 کے نئے فیچرز)
 - **This Tab Scope (نیا فیچر):** **This Tab** موڈ میں اب آپ چن سکتے ہیں کہ صرف موجودہ ٹیب ریکارڈ ہو (**This Tab Only**) یا اس ٹیب سے کھلنے والی ڈائیلاگ ونڈوز اور نئے ٹیبز بھی ریکارڈ ہوں (**Tab + Dialogs & Opened Tabs**).
 - **فلوٹنگ کنٹرول بار (Collapsible & Draggable HUD):** ریکارڈنگ کے دوران نیچے موجود کنٹرول بار کو `⋮⋮` سے اسکرین پر کہیں بھی آزادانہ گھسیٹ کر لے جایا جا سکتا ہے اور `▾` / `▸` بٹن سے چھوٹا (Collapse) یا بڑا (Expand) کیا جا سکتا ہے، اور اس میں **Laser Pointer**، **Undo** اور **Snap** بھی شامل ہیں۔
-- **ایڈیٹر اور ویڈیو ایڈیٹر:** تصویر ایڈیٹر میں **Loupe (میگنیفائر `Z`)**، **Eyedropper (`I`)**، **Opacity** اور **Layer Front/Back**، اور ویڈیو ایڈیٹر میں **Animated GIF** ایکسپورٹ، کلک ایبل ٹائم لائن، اور `Space` پلے/پاز شارٹ کٹ شامل ہیں۔
-- **میری لائبریری اور سیٹنگز:** لائبریری میں **Tags**، **Batch Download/Delete** اور **Lightbox Preview**، اور سیٹنگز میں تمام ریکارڈر ڈیفالٹس شامل ہیں۔
+- **ایڈیٹر اور ویڈیو ایڈیٹر:** تصویر ایڈیٹر میں **Loupe (میگنیفائر `Z`)**، **Eyedropper (`I`)**، **Opacity** اور **Layer Front/Back**، **Export Quality Preset**، اور ویڈیو ایڈیٹر میں **Animated GIF** ایکسپورٹ، کلک ایبل ٹائم لائن، اور `Space` پلے/پاز شارٹ کٹ شامل ہیں۔
+- **میری لائبریری اور سیٹنگز:** لائبریری میں **Tags**، **Batch Download/Delete**، **Lightbox Preview**، اور **Saved Files on Disk / Locate**، اور سیٹنگز میں تمام ریکارڈر ڈیفالٹس اور **Storage & Save Location Manager** شامل ہیں۔
+- **لانگ اسکرین شاٹ اور اسکرول سلیکشن (نیا اپڈیٹ):**
+  - **صاف لانگ اسکرین شاٹ:** **Full Page** کیپچر کے دوران اب پروگریس پِل، اسکرول بار، Shadow DOM / دیگر ایکسٹینشنز کے دائیں جانب والے فلوٹنگ بٹن اور کونے کے ویجٹس خودکار چھپ جاتے ہیں، اور اندرونی اسکرول کنٹینرز (SPA ویب ایپس) بھی مکمل کیپچر ہوتے ہیں۔
+  - **Long Scrolling Selected Area:** **Selected Area (`Alt+Shift+S`)** میں اب آپ ماؤس کو اوپر یا نیچے کنارے سے باہر کھینچ کر، کی بورڈ کے `↑` / `↓` / `PageUp` / `PageDown` بٹن دبا کر، ماؤس وہیل گھما کر، یا ٹول بار کے **`▲` / `▼`** بٹن کلک کر کے صفحے کو اسکرول کرتے ہوئے ایک اسکرین سے زیادہ لمبا حصہ منتخب کر کے ایڈٹ، کاپی یا ڈاؤن لوڈ کر سکتے ہیں۔
+  - **Custom PC Folder اور Save Location:** اب آپ اپنی فائلیں کروم کے **Downloads** سب فولڈر، اپنے کمپیوٹر کے کسی بھی منسلک **Custom PC Folder**، یا **Save As** ڈائیلاگ کے ذریعے محفوظ کر سکتے ہیں اور Saved Path بینر سے فوراً فولڈر کھول یا راستہ کاپی کر سکتے ہیں۔
 
 ---
 ---
@@ -280,12 +293,13 @@ Verified with an automated verification suite and CI/CD pipeline (`.github/workf
 ### 3.1 پاپ اپ مینو (Dual-Tab Popup)
 - اس میں دو مین ٹیب ہیں: **Capture (اسکرین شاٹ)** اور **Record (ریکارڈنگ)**۔ آپ Settings میں جا کر طے کر سکتے ہیں کہ پہلے کون سا ٹیب کھلے۔
 - اوپر والے حصے میں **My Local Library**، **ڈارک/لائٹ تھیم بٹن** اور **Settings** کا بٹن موجود ہے۔
-- جب ریکارڈنگ چل رہی ہو تو پاپ اپ کے اوپر سرخ پٹی ظاہر ہوتی ہے جہاں سے آپ ریکارڈنگ کو **Pause / Resume** یا **Stop & Save** کر سکتے ہیں۔
+- Capture ٹیب میں **Screenshot Quality** (`Low` تا `Highest`) اور نیچے **Save Location** پٹی (`Open Folder` اور `Change` بٹنز کے ساتھ) بھی موجود ہے۔
+- جب ریکارڈنگ چل رہی ہو تو پاپ اپ کے اوپر سرخ پٹی ظاہر ہوتی ہے جہاں سے آپ ریکارڈنگ کو **Snap**، **Mic Mute**، **Pause / Resume** (درست رکے ہوئے ٹائمر کے ساتھ)، **Discard** یا **Stop** کر سکتے ہیں۔
 
 ### 3.2 اسکرین شاٹ لینے کے تمام 7 طریقے
 1. **Visible Part (`Alt+Shift+V`)**: اسکرین پر جتنا ویب پیج نظر آ رہا ہے فوراً اس کی تصویر لے لیتا ہے۔
-2. **Full Page (`Alt+Shift+F`)**: خودکار طریقے سے پورے ویب پیج کو اوپر سے نیچے تک اسکرول کرتا ہے، فکسڈ مینو بار کو دہرانے سے بچاتا ہے، اور تمام حصوں کو جوڑ کر ایک مکمل لمبی تصویر بنا دیتا ہے۔
-3. **Selected Area (`Alt+Shift+S`)**: ماؤس سے جتنا حصہ منتخب کریں، اس کا سائز (`W × H px`) دکھاتا ہے اور فوراً **Capture & Edit**، **Copy** (کلپ بورڈ میں کاپی) یا **Download** کا اختیار دیتا ہے۔
+2. **Full Page (`Alt+Shift+F`)**: خودکار طریقے سے پورے ویب پیج کو اوپر سے نیچے تک اسکرول کرتا ہے، فکسڈ مینو بار، اسکرول بار، Shadow DOM / دیگر ایپس کے فلوٹنگ ویجٹس اور پروگریس پِل کو صاف طریقے سے چھپا کر تمام حصوں کو جوڑ کر ایک مکمل لمبی تصویر بنا دیتا ہے (اور SPA اندرونی اسکرول کنٹینرز کو بھی سپورٹ کرتا ہے)۔
+3. **Selected Area (`Alt+Shift+S`)**: ماؤس سے جتنا حصہ منتخب کریں، اس کا سائز (`W × H px`) دکھاتا ہے اور فوراً **Capture & Edit**، **Copy** (کلپ بورڈ میں کاپی) یا **Download** کا اختیار دیتا ہے۔ اب اس میں **لمبا اسکرولنگ ایریا کیپچر** بھی شامل ہے: اگر آپ ماؤس کو اوپر یا نیچے کنارے سے باہر کھینچیں، کی بورڈ کی **`↑` / `↓` / `PageUp` / `PageDown`** کلیدیں دبائیں، ماؤس وہیل گھمائیں یا ٹول بار کے **`▲` / `▼`** بٹن کلک کریں تو صفحہ خودکار اسکرول ہوتا ہے اور آپ ایک اسکرین سے زیادہ لمبا حصہ منتخب کر کے کیپچر کر سکتے ہیں۔
 4. **Visible Part After Delay (3s / 5s / 10s)**: الٹی گنتی (Countdown) کے بعد تصویر لیتا ہے تاکہ آپ کوئی مینو یا ڈراپ ڈاؤن کھول سکیں۔
 5. **Entire Screen & App Window**: کروم کے علاوہ پورے کمپیوٹر کی اسکرین یا کسی بھی کھلے پروگرام (مثلاً Word، Excel) کی تصویر لیتا ہے۔
 6. **Screen / Window After Delay**: الٹی گنتی کے بعد پوری اسکرین یا ایپ ونڈو کا اسکرین شاٹ لیتا ہے۔
@@ -322,10 +336,10 @@ Verified with an automated verification suite and CI/CD pipeline (`.github/workf
 ### 3.6 میری لوکل لائبریری (My Local Library)
 - آپ کے تمام اسکرین شاٹس اور ویڈیوز آپ کے اپنے براؤزر (کمپیوٹر) میں محفوظ رہتے ہیں۔
 - **فلٹرز**: All، Screenshots، Videos اور Starred (پسندیدہ)۔
-- تلاش (Search)، ترتیب (Sort)، نام تبدیل کرنا، ڈاؤن لوڈ، ڈیلیٹ، کمپیوٹر سے فائلیں امپورٹ کرنا، اور اسٹوریج کا حساب دیکھنا۔
+- تلاش (Search)، ترتیب (Sort)، ٹیگز (Tags)، لائٹ باکس پری ویو، بیچ ڈاؤن لوڈ/ڈیلیٹ، **Saved Files on Disk / Locate**، نام تبدیل کرنا، ڈاؤن لوڈ، ڈیلیٹ، کمپیوٹر سے فائلیں امپورٹ کرنا، اور اسٹوریج کا حساب دیکھنا۔
 
 ### 3.7 سیٹنگز اور شارٹ کٹس (Settings)
-- ڈیفالٹ ٹیب، ڈارک/لائٹ تھیم، رائٹ کلک مینو، خودکار ڈاؤن لوڈ، ایڈیٹر اسکپ کرنا، خودکار کاپی، تاریخ و وقت اور فائل نام کا فارمیٹ، PDF لے آؤٹ، کی بورڈ شارٹ کٹس، اور سیٹنگز کا JSON بیک اپ/ریسٹور۔
+- ڈیفالٹ ٹیب، ڈارک/لائٹ تھیم، رائٹ کلک مینو، خودکار ڈاؤن لوڈ (اسکرین شاٹ اور ریکارڈنگ دونوں)، **Save Location & Custom PC Folder Manager** (Downloads سب فولڈر، Folder Organization، Save As ڈائیلاگ)، **Screenshot Quality Preset**، ایڈیٹر اسکپ کرنا، خودکار کاپی، تاریخ و وقت اور فائل نام کا فارمیٹ، PDF لے آؤٹ، کی بورڈ شارٹ کٹس، اور سیٹنگز کا JSON بیک اپ/ریسٹور۔
 
 ---
 

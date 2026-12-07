@@ -546,7 +546,7 @@ async function startAreaSelection(tab) {
   return { ok: true };
 }
 
-async function captureFullPage(tab) {
+async function captureFullPage(tab, opts = {}) {
   if (!tab || isRestrictedUrl(tab.url)) {
     notifyUser('Yasin Screenshot', 'Full-page scrolling capture cannot run on internal Chrome pages.');
     return { ok: false, error: 'Restricted browser page' };
@@ -557,6 +557,8 @@ async function captureFullPage(tab) {
   }
   activeFullPageTabs.add(tab.id);
 
+  const cropArea = opts.cropArea || null;
+  const mode = opts.mode || 'edit';
   const slices = [];
   let metrics = null;
   let totalWidth = 0;
@@ -591,19 +593,22 @@ async function captureFullPage(tab) {
     const maxSlices = 60;
     const viewHForSlice = containerRect ? Math.max(100, Math.floor(containerRect.height)) : Math.max(100, viewportHeight);
     const stepY = viewHForSlice;
-    let y = 0;
+    const startY = cropArea ? Math.max(0, Math.floor(cropArea.y)) : 0;
+    let endY = cropArea ? Math.min(totalHeight, Math.ceil(cropArea.y + cropArea.h)) : totalHeight;
+    let y = startY;
     let index = 0;
     let prevActualY = -1;
 
     try {
-      while (y < totalHeight && index < maxSlices) {
+      while (y < endY && index < maxSlices) {
         const targetY = Math.min(y, Math.max(0, totalHeight - viewHForSlice));
-        const pct = Math.min(99, Math.round(((index + 1) * stepY / Math.max(1, totalHeight)) * 100));
+        const span = Math.max(1, endY - startY);
+        const pct = Math.min(99, Math.round(((index + 1) * stepY / span) * 100));
 
         const scrollRes = await chrome.tabs.sendMessage(tab.id, {
           action: 'FULLPAGE_SCROLL',
           y: targetY,
-          hideFixedNow: index > 0 && settings.hideFixedElements !== false,
+          hideFixedNow: (index > 0 || startY > 0) && settings.hideFixedElements !== false,
           progress: pct
         });
 
@@ -614,10 +619,15 @@ async function captureFullPage(tab) {
 
         if (scrollRes && typeof scrollRes.totalHeight === 'number' && scrollRes.totalHeight > totalHeight) {
           totalHeight = Math.min(60000, scrollRes.totalHeight);
+          if (!cropArea) {
+            endY = totalHeight;
+          } else {
+            endY = Math.min(totalHeight, Math.ceil(cropArea.y + cropArea.h));
+          }
         }
 
         const preset = IMAGE_QUALITY_PRESETS[settings.imageQualityPreset || 'normal'] || IMAGE_QUALITY_PRESETS.normal;
-        const waitMs = index === 0
+        const waitMs = index === 0 && startY === 0
           ? 140
           : Math.max(460, Number(settings.scrollDelayMs) || 420, preset.scrollDelayMs || 480);
         await new Promise((r) => setTimeout(r, waitMs));
@@ -642,7 +652,7 @@ async function captureFullPage(tab) {
         prevActualY = actualY;
         slices.push({ dataUrl, y: actualY });
 
-        if (actualY + viewHForSlice >= totalHeight - 2) {
+        if (actualY + viewHForSlice >= endY - 1) {
           break;
         }
         y += stepY;
@@ -662,6 +672,20 @@ async function captureFullPage(tab) {
     return { ok: false, cancelled: true };
   }
 
+  if (cropArea && (mode === 'copy' || mode === 'download')) {
+    return {
+      ok: true,
+      slices,
+      totalWidth,
+      totalHeight,
+      viewportWidth,
+      viewportHeight,
+      containerRect,
+      dpr,
+      cropArea
+    };
+  }
+
   const stagingId = await putStaging({
     kind: 'fullpage-slices',
     slices,
@@ -670,8 +694,9 @@ async function captureFullPage(tab) {
     viewportWidth,
     viewportHeight,
     containerRect,
+    cropArea,
     dpr,
-    title: tab.title || 'Full Page Capture',
+    title: tab.title || (cropArea ? 'Selected Area Capture' : 'Full Page Capture'),
     url: tab.url || '',
     capturedAt: Date.now()
   });
@@ -1022,6 +1047,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             vh: msg.vh || 0,
             title: tab.title || 'Selected Area Capture',
             url: tab.url || '',
+            capturedAt: Date.now()
+          });
+          await openEditorWithStaging(stagingId);
+          sendResponse({ ok: true, stagingId });
+          break;
+        }
+        case 'AREA_SELECTED_LONG': {
+          const tab = sender.tab || (await getActiveTab());
+          if (!tab) {
+            sendResponse({ ok: false, error: 'No active tab' });
+            break;
+          }
+          sendResponse(await captureFullPage(tab, {
+            cropArea: msg.rect,
+            mode: msg.mode || 'edit'
+          }));
+          break;
+        }
+        case 'OPEN_DATA_URL_IN_EDITOR': {
+          const stagingId = await putStaging({
+            kind: 'single-image',
+            dataUrl: msg.dataUrl,
+            title: msg.title || 'Selected Area Capture',
+            url: msg.url || '',
             capturedAt: Date.now()
           });
           await openEditorWithStaging(stagingId);

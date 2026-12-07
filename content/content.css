@@ -97,6 +97,20 @@
   background: transparent !important;
   color: #f87171 !important;
 }
+#yasin-area-toolbar button.yasin-btn-scroll {
+  background: #334155 !important;
+  color: #93c5fd !important;
+  padding: 6px 8px !important;
+}
+#yasin-area-toolbar button.yasin-btn-scroll:hover {
+  background: #475569 !important;
+}
+.yasin-tb-sep {
+  width: 1px !important;
+  height: 18px !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+  margin: 0 2px !important;
+}
 
 #yasin-area-hint {
   position: fixed !important;

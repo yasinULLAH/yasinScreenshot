@@ -214,8 +214,20 @@ function clampExportScale(w, h, desiredScale) {
   return Math.max(0.1, scale);
 }
 
+function cropCanvasRegion(srcCanvas, x, y, w, h) {
+  const sx = Math.max(0, Math.min(srcCanvas.width - 1, Math.round(x)));
+  const sy = Math.max(0, Math.min(srcCanvas.height - 1, Math.round(y)));
+  const sw = Math.max(1, Math.min(srcCanvas.width - sx, Math.round(w)));
+  const sh = Math.max(1, Math.min(srcCanvas.height - sy, Math.round(h)));
+  const out = document.createElement('canvas');
+  out.width = sw;
+  out.height = sh;
+  out.getContext('2d').drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+  return out;
+}
+
 async function stitchFullPage(payload) {
-  const { slices, containerRect = null, dpr = 1 } = payload;
+  const { slices, containerRect = null, cropArea = null, dpr = 1 } = payload;
   if (!slices || slices.length === 0) return;
 
   const sliceImgs = await Promise.all(slices.map((s) => loadImageEl(s.dataUrl)));
@@ -223,16 +235,18 @@ async function stitchFullPage(payload) {
   const actualScale = payload.viewportWidth > 0 ? firstImg.width / payload.viewportWidth : dpr;
   const rawScale = actualScale || dpr;
   const rawW = firstImg.width;
+  const baseY = cropArea ? Math.min(...slices.map((s) => s.y || 0)) : 0;
 
   if (containerRect && containerRect.width > 0 && containerRect.height > 0) {
     const crLeftPx = Math.max(0, Math.round(containerRect.left * rawScale));
     const crTopPx = Math.max(0, Math.round(containerRect.top * rawScale));
     const crWPx = Math.max(1, Math.min(rawW - crLeftPx, Math.round(containerRect.width * rawScale)));
     const crHPx = Math.max(1, Math.min(firstImg.height - crTopPx, Math.round(containerRect.height * rawScale)));
+    const topOffsetCss = cropArea ? 0 : containerRect.top;
     const botSrcY = Math.min(firstImg.height, crTopPx + crHPx);
-    const botHPx = Math.max(0, firstImg.height - botSrcY);
-    const maxContentBottomPx = Math.max(...slices.map((s) => Math.round((s.y || 0) * rawScale) + crHPx));
-    const rawH = crTopPx + maxContentBottomPx + botHPx;
+    const botHPx = cropArea ? 0 : Math.max(0, firstImg.height - botSrcY);
+    const maxContentBottomPx = Math.max(...slices.map((s) => Math.round(((s.y || 0) - baseY) * rawScale) + crHPx));
+    const rawH = Math.round(topOffsetCss * rawScale) + maxContentBottomPx + botHPx;
     const downFactor = clampExportScale(rawW, rawH, 1);
     const scale = rawScale * downFactor;
     const outW = Math.max(1, Math.round(rawW * downFactor));
@@ -247,16 +261,18 @@ async function stitchFullPage(payload) {
     sCtx.fillStyle = '#ffffff';
     sCtx.fillRect(0, 0, outW, outH);
 
-    sCtx.drawImage(firstImg, 0, 0, outW, Math.max(1, Math.round(firstImg.height * downFactor)));
+    if (!cropArea) {
+      sCtx.drawImage(firstImg, 0, 0, outW, Math.max(1, Math.round(firstImg.height * downFactor)));
+    }
 
     const drawX = Math.round(crLeftPx * downFactor);
     const drawW = Math.max(1, Math.round(crWPx * downFactor));
     const drawH = Math.max(1, Math.round(crHPx * downFactor));
-    let coveredBottom = Math.round(crTopPx * downFactor);
+    let coveredBottom = Math.round(topOffsetCss * scale);
 
     for (let i = 0; i < slices.length; i++) {
       const img = sliceImgs[i];
-      const dy = Math.round((containerRect.top + (slices[i].y || 0)) * scale);
+      const dy = Math.round((topOffsetCss + ((slices[i].y || 0) - baseY)) * scale);
       if (i === 0 || dy >= coveredBottom) {
         sCtx.drawImage(img, crLeftPx, crTopPx, crWPx, crHPx, drawX, dy, drawW, drawH);
         coveredBottom = Math.max(coveredBottom, dy + drawH);
@@ -277,15 +293,25 @@ async function stitchFullPage(payload) {
       sCtx.drawImage(firstImg, 0, botSrcY, rawW, botHPx, 0, Math.max(0, outH - destBotH), outW, destBotH);
     }
 
-    setBaseFromCanvas(stitched);
+    if (cropArea) {
+      setBaseFromCanvas(cropCanvasRegion(
+        stitched,
+        cropArea.x * scale,
+        (cropArea.y - baseY) * scale,
+        cropArea.w * scale,
+        cropArea.h * scale
+      ));
+    } else {
+      setBaseFromCanvas(stitched);
+    }
     return;
   }
 
-  const rawH = Math.max(...sliceImgs.map((img, i) => Math.round((slices[i].y || 0) * rawScale) + img.height));
+  const rawH = Math.max(...sliceImgs.map((img, i) => Math.round(((slices[i].y || 0) - baseY) * rawScale) + img.height));
   const downFactor = clampExportScale(rawW, rawH, 1);
   const scale = rawScale * downFactor;
   const outW = Math.max(1, Math.round(rawW * downFactor));
-  const outH = Math.max(1, ...sliceImgs.map((img, i) => Math.round((slices[i].y || 0) * scale) + Math.round(img.height * downFactor)));
+  const outH = Math.max(1, ...sliceImgs.map((img, i) => Math.round(((slices[i].y || 0) - baseY) * scale) + Math.round(img.height * downFactor)));
 
   const stitched = document.createElement('canvas');
   stitched.width = outW;
@@ -299,7 +325,7 @@ async function stitchFullPage(payload) {
   let coveredBottom = 0;
   for (let i = 0; i < slices.length; i++) {
     const img = sliceImgs[i];
-    const dy = Math.round((slices[i].y || 0) * scale);
+    const dy = Math.round(((slices[i].y || 0) - baseY) * scale);
     const drawW = Math.max(1, Math.round(img.width * downFactor));
     const drawH = Math.max(1, Math.round(img.height * downFactor));
     if (i === 0 || dy >= coveredBottom) {
@@ -317,7 +343,17 @@ async function stitchFullPage(payload) {
     }
   }
 
-  setBaseFromCanvas(stitched);
+  if (cropArea) {
+    setBaseFromCanvas(cropCanvasRegion(
+      stitched,
+      cropArea.x * scale,
+      (cropArea.y - baseY) * scale,
+      cropArea.w * scale,
+      cropArea.h * scale
+    ));
+  } else {
+    setBaseFromCanvas(stitched);
+  }
 }
 
 async function cropIncomingImage(payload) {

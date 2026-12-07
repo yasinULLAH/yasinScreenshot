@@ -20,6 +20,42 @@
     if (areaCleanup) areaCleanup();
     const isRecord = purpose === 'record';
 
+    const initVh = window.innerHeight;
+    const initVw = window.innerWidth;
+    const docHInit = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0, initVh);
+    const scrollContainer = !isRecord && docHInit <= initVh + 12 ? findInnerScrollContainer(initVw, initVh) : null;
+    const containerTop = scrollContainer ? scrollContainer.getBoundingClientRect().top : 0;
+
+    function getScrollY() {
+      return scrollContainer ? scrollContainer.scrollTop : window.scrollY;
+    }
+    function getMaxDocHeight() {
+      return scrollContainer
+        ? scrollContainer.scrollHeight
+        : Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0, window.innerHeight);
+    }
+    function getMaxScrollY() {
+      return scrollContainer
+        ? Math.max(0, scrollContainer.scrollHeight - scrollContainer.clientHeight)
+        : Math.max(0, getMaxDocHeight() - window.innerHeight);
+    }
+    function setScrollY(val) {
+      const clamped = Math.max(0, Math.min(getMaxScrollY(), val));
+      if (scrollContainer) {
+        scrollContainer.scrollTop = clamped;
+      } else {
+        window.scrollTo({ top: clamped, left: window.scrollX, behavior: 'instant' });
+      }
+      return getScrollY();
+    }
+    function toDocY(clientY) {
+      const raw = scrollContainer ? getScrollY() + (clientY - containerTop) : getScrollY() + clientY;
+      return Math.max(0, Math.min(getMaxDocHeight(), raw));
+    }
+    function toViewY(docY) {
+      return scrollContainer ? containerTop + (docY - getScrollY()) : docY - getScrollY();
+    }
+
     const overlay = document.createElement('div');
     overlay.id = 'yasin-area-overlay';
 
@@ -30,7 +66,7 @@
     hint.id = 'yasin-area-hint';
     hint.textContent = isRecord
       ? 'Drag to select video recording area • Enter to start recording • Esc to cancel'
-      : 'Drag to select an area • Hold Shift for square • Enter to capture • Esc to cancel';
+      : 'Drag to select area • Drag past top/bottom edge or use ↑/↓ arrows to scroll & extend • Enter to capture • Esc to cancel';
 
     const box = document.createElement('div');
     box.id = 'yasin-area-box';
@@ -55,6 +91,9 @@
         <button type="button" class="yasin-btn-cancel" data-act="cancel">Cancel</button>
       `
       : `
+        <button type="button" class="yasin-btn-scroll" data-act="scroll-up" title="Scroll Up &amp; Extend Area">▲</button>
+        <button type="button" class="yasin-btn-scroll" data-act="scroll-down" title="Scroll Down &amp; Extend Area">▼</button>
+        <span class="yasin-tb-sep"></span>
         <button type="button" class="yasin-btn-primary" data-act="edit">Capture &amp; Edit</button>
         <button type="button" data-act="copy">Copy</button>
         <button type="button" data-act="download">Download</button>
@@ -68,8 +107,14 @@
     let mode = null;
     let resizeDir = '';
     let startX = 0;
-    let startY = 0;
+    let startDocY = 0;
     let origRect = null;
+    let lastClientX = 0;
+    let lastClientY = 0;
+    let lastShiftKey = false;
+    let autoScrollDir = 0;
+    let autoScrollSpeed = 0;
+    let autoScrollRaf = null;
 
     function updateBoxUI() {
       if (rect.w < 4 || rect.h < 4) {
@@ -80,77 +125,78 @@
       }
       backdrop.style.display = 'none';
       box.style.display = 'block';
+      const viewTop = toViewY(rect.y);
+      const viewBottom = viewTop + rect.h;
       box.style.left = `${rect.x}px`;
-      box.style.top = `${rect.y}px`;
+      box.style.top = `${viewTop}px`;
       box.style.width = `${rect.w}px`;
       box.style.height = `${rect.h}px`;
-      dims.textContent = `${Math.round(rect.w)} × ${Math.round(rect.h)} px`;
+
+      const isLong = !isRecord && (viewTop < -1 || viewBottom > window.innerHeight + 1 || rect.h > window.innerHeight + 1);
+      dims.textContent = isLong
+        ? `${Math.round(rect.w)} × ${Math.round(rect.h)} px (Scroll)`
+        : `${Math.round(rect.w)} × ${Math.round(rect.h)} px`;
+
+      if (viewTop < 34) {
+        const pinnedTop = Math.min(Math.max(6, rect.h - 28), Math.max(6, -viewTop + 10));
+        dims.style.setProperty('top', `${pinnedTop}px`, 'important');
+      } else {
+        dims.style.setProperty('top', '-28px', 'important');
+      }
 
       toolbar.style.display = 'flex';
-      const tbW = toolbar.offsetWidth || 280;
+      const tbW = toolbar.offsetWidth || 320;
       const tbH = toolbar.offsetHeight || 40;
       let tx = rect.x + rect.w - tbW;
-      let ty = rect.y + rect.h + 10;
+      let ty = viewBottom + 10;
       if (tx < 10) tx = 10;
       if (tx + tbW > window.innerWidth - 10) tx = window.innerWidth - tbW - 10;
-      if (ty + tbH > window.innerHeight - 10) ty = Math.max(10, rect.y - tbH - 10);
+      if (ty + tbH > window.innerHeight - 10) {
+        if (viewTop - tbH - 10 >= 10) {
+          ty = viewTop - tbH - 10;
+        } else {
+          const visBottom = Math.min(window.innerHeight - 12, Math.max(tbH + 20, viewBottom - 12));
+          ty = Math.max(12, Math.min(window.innerHeight - tbH - 12, visBottom - tbH));
+        }
+      }
+      if (ty < 10) ty = 10;
       toolbar.style.left = `${tx}px`;
       toolbar.style.top = `${ty}px`;
     }
 
-    function onPointerDown(e) {
-      if (toolbar.contains(e.target)) return;
-      e.preventDefault();
-      hint.style.display = 'none';
-      startX = e.clientX;
-      startY = e.clientY;
-
-      if (e.target.classList.contains('yasin-handle')) {
-        mode = 'resize';
-        resizeDir = e.target.dataset.dir;
-        origRect = { ...rect };
-      } else if (e.target === box) {
-        mode = 'move';
-        origRect = { ...rect };
-      } else {
-        mode = 'draw';
-        rect = { x: startX, y: startY, w: 0, h: 0 };
-        updateBoxUI();
-      }
-    }
-
-    function onPointerMove(e) {
-      if (!mode) return;
-      const cx = Math.max(0, Math.min(window.innerWidth, e.clientX));
-      const cy = Math.max(0, Math.min(window.innerHeight, e.clientY));
+    function applyDragGeometry() {
+      const cx = Math.max(0, Math.min(window.innerWidth, lastClientX));
+      const cy = Math.max(0, Math.min(window.innerHeight, lastClientY));
+      const curDocY = isRecord ? cy : toDocY(cy);
+      const maxH = isRecord ? window.innerHeight : getMaxDocHeight();
 
       if (mode === 'draw') {
         let dx = cx - startX;
-        let dy = cy - startY;
-        if (e.shiftKey) {
+        let dy = curDocY - startDocY;
+        if (lastShiftKey) {
           const side = Math.max(Math.abs(dx), Math.abs(dy));
           dx = Math.sign(dx || 1) * side;
           dy = Math.sign(dy || 1) * side;
         }
         const ex = Math.max(0, Math.min(window.innerWidth, startX + dx));
-        const ey = Math.max(0, Math.min(window.innerHeight, startY + dy));
+        const ey = Math.max(0, Math.min(maxH, startDocY + dy));
         rect = {
           x: Math.min(startX, ex),
-          y: Math.min(startY, ey),
+          y: Math.min(startDocY, ey),
           w: Math.abs(ex - startX),
-          h: Math.abs(ey - startY)
+          h: Math.abs(ey - startDocY)
         };
       } else if (mode === 'move') {
         const dx = cx - startX;
-        const dy = cy - startY;
+        const dy = curDocY - startDocY;
         rect.x = Math.max(0, Math.min(window.innerWidth - origRect.w, origRect.x + dx));
-        rect.y = Math.max(0, Math.min(window.innerHeight - origRect.h, origRect.y + dy));
+        rect.y = Math.max(0, Math.min(maxH - origRect.h, origRect.y + dy));
       } else if (mode === 'resize') {
         let { x, y, w, h } = origRect;
         const dx = cx - startX;
-        const dy = cy - startY;
+        const dy = curDocY - startDocY;
         if (resizeDir.includes('e')) w = Math.max(24, Math.min(window.innerWidth - x, origRect.w + dx));
-        if (resizeDir.includes('s')) h = Math.max(24, Math.min(window.innerHeight - y, origRect.h + dy));
+        if (resizeDir.includes('s')) h = Math.max(24, Math.min(maxH - y, origRect.h + dy));
         if (resizeDir.includes('w')) {
           const nx = Math.max(0, Math.min(origRect.x + origRect.w - 24, origRect.x + dx));
           w = origRect.w + (origRect.x - nx);
@@ -166,39 +212,278 @@
       updateBoxUI();
     }
 
+    function stopAutoScroll() {
+      autoScrollDir = 0;
+      autoScrollSpeed = 0;
+      if (autoScrollRaf !== null) {
+        cancelAnimationFrame(autoScrollRaf);
+        autoScrollRaf = null;
+      }
+    }
+
+    function runAutoScrollStep() {
+      if (!mode || autoScrollDir === 0) {
+        autoScrollRaf = null;
+        return;
+      }
+      const prevY = getScrollY();
+      const nextY = setScrollY(prevY + autoScrollDir * autoScrollSpeed);
+      if (nextY !== prevY) {
+        applyDragGeometry();
+      }
+      autoScrollRaf = requestAnimationFrame(runAutoScrollStep);
+    }
+
+    function updateEdgeAutoScroll(clientY) {
+      if (isRecord || (mode !== 'draw' && mode !== 'resize')) {
+        stopAutoScroll();
+        return;
+      }
+      const canDown = mode === 'draw' || resizeDir.includes('s');
+      const canUp = mode === 'draw' || resizeDir.includes('n');
+      const edgeZone = 28;
+      const vh = window.innerHeight;
+      if (canDown && clientY >= vh - edgeZone) {
+        autoScrollDir = 1;
+        autoScrollSpeed = Math.round(7 + Math.min(24, (clientY - (vh - edgeZone)) * 0.85));
+      } else if (canUp && clientY <= edgeZone) {
+        autoScrollDir = -1;
+        autoScrollSpeed = Math.round(7 + Math.min(24, (edgeZone - clientY) * 0.85));
+      } else {
+        stopAutoScroll();
+        return;
+      }
+      if (autoScrollRaf === null) {
+        autoScrollRaf = requestAnimationFrame(runAutoScrollStep);
+      }
+    }
+
+    function onPointerDown(e) {
+      if (toolbar.contains(e.target)) return;
+      e.preventDefault();
+      hint.style.display = 'none';
+      startX = e.clientX;
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+      lastShiftKey = e.shiftKey;
+      startDocY = isRecord ? e.clientY : toDocY(e.clientY);
+
+      if (e.target.classList.contains('yasin-handle')) {
+        mode = 'resize';
+        resizeDir = e.target.dataset.dir;
+        origRect = { ...rect };
+      } else if (e.target === box) {
+        mode = 'move';
+        origRect = { ...rect };
+      } else {
+        mode = 'draw';
+        rect = { x: startX, y: startDocY, w: 0, h: 0 };
+        updateBoxUI();
+      }
+    }
+
+    function onPointerMove(e) {
+      if (!mode) return;
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+      lastShiftKey = e.shiftKey;
+      applyDragGeometry();
+      updateEdgeAutoScroll(e.clientY);
+    }
+
     function onPointerUp() {
       mode = null;
+      stopAutoScroll();
+    }
+
+    function onWheel(e) {
+      if (isRecord) return;
+      if (!e.deltaY) return;
+      e.preventDefault();
+      const prevY = getScrollY();
+      const nextY = setScrollY(prevY + e.deltaY);
+      if (nextY !== prevY) {
+        if (mode === 'draw' || mode === 'resize' || mode === 'move') {
+          applyDragGeometry();
+        } else if (rect.w >= 4 && rect.h >= 4) {
+          updateBoxUI();
+        }
+      }
+    }
+
+    function scrollAndExtend(dir, stepPx) {
+      if (isRecord) return;
+      const prevY = getScrollY();
+      const nextY = setScrollY(prevY + dir * stepPx);
+      const delta = nextY - prevY;
+      if (mode === 'draw' || mode === 'resize' || mode === 'move') {
+        applyDragGeometry();
+        return;
+      }
+      if (rect.w >= 4 && rect.h >= 4) {
+        if (delta > 0) {
+          const maxH = getMaxDocHeight();
+          rect.h = Math.min(maxH - rect.y, rect.h + delta);
+        } else if (delta < 0) {
+          const newTop = Math.max(0, rect.y + delta);
+          rect.h += rect.y - newTop;
+          rect.y = newTop;
+        }
+        updateBoxUI();
+      }
+    }
+
+    async function stitchAreaLongSlices(payload) {
+      const { slices, containerRect = null, dpr = 1, cropArea } = payload;
+      const sliceImgs = await Promise.all(slices.map((s) => new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = s.dataUrl;
+      })));
+      const firstImg = sliceImgs[0];
+      const scale = (payload.viewportWidth > 0 ? firstImg.width / payload.viewportWidth : dpr) || dpr;
+      const baseY = Math.min(...slices.map((s) => s.y || 0));
+
+      const stitched = document.createElement('canvas');
+      if (containerRect && containerRect.width > 0 && containerRect.height > 0) {
+        const crLeftPx = Math.max(0, Math.round(containerRect.left * scale));
+        const crTopPx = Math.max(0, Math.round(containerRect.top * scale));
+        const crWPx = Math.max(1, Math.min(firstImg.width - crLeftPx, Math.round(containerRect.width * scale)));
+        const crHPx = Math.max(1, Math.min(firstImg.height - crTopPx, Math.round(containerRect.height * scale)));
+        const rawH = Math.max(...slices.map((s) => Math.round(((s.y || 0) - baseY) * scale) + crHPx));
+        stitched.width = firstImg.width;
+        stitched.height = rawH;
+        const sCtx = stitched.getContext('2d');
+        sCtx.fillStyle = '#ffffff';
+        sCtx.fillRect(0, 0, stitched.width, stitched.height);
+        let coveredBottom = 0;
+        for (let i = 0; i < slices.length; i++) {
+          const img = sliceImgs[i];
+          const dy = Math.round(((slices[i].y || 0) - baseY) * scale);
+          if (i === 0 || dy >= coveredBottom) {
+            sCtx.drawImage(img, crLeftPx, crTopPx, crWPx, crHPx, crLeftPx, dy, crWPx, crHPx);
+            coveredBottom = Math.max(coveredBottom, dy + crHPx);
+          } else {
+            const overlap = coveredBottom - dy;
+            const srcH = crHPx - overlap;
+            if (srcH > 0) {
+              sCtx.drawImage(img, crLeftPx, crTopPx + overlap, crWPx, srcH, crLeftPx, coveredBottom, crWPx, srcH);
+              coveredBottom += srcH;
+            }
+          }
+        }
+      } else {
+        const rawH = Math.max(...sliceImgs.map((img, i) => Math.round(((slices[i].y || 0) - baseY) * scale) + img.height));
+        stitched.width = firstImg.width;
+        stitched.height = rawH;
+        const sCtx = stitched.getContext('2d');
+        sCtx.fillStyle = '#ffffff';
+        sCtx.fillRect(0, 0, stitched.width, stitched.height);
+        let coveredBottom = 0;
+        for (let i = 0; i < slices.length; i++) {
+          const img = sliceImgs[i];
+          const dy = Math.round(((slices[i].y || 0) - baseY) * scale);
+          if (i === 0 || dy >= coveredBottom) {
+            sCtx.drawImage(img, 0, dy);
+            coveredBottom = Math.max(coveredBottom, dy + img.height);
+          } else {
+            const overlap = coveredBottom - dy;
+            const srcH = img.height - overlap;
+            if (srcH > 0) {
+              sCtx.drawImage(img, 0, overlap, img.width, srcH, 0, coveredBottom, img.width, srcH);
+              coveredBottom += srcH;
+            }
+          }
+        }
+      }
+
+      const sx = Math.max(0, Math.round(cropArea.x * scale));
+      const sy = Math.max(0, Math.round((cropArea.y - baseY) * scale));
+      const sw = Math.max(1, Math.min(stitched.width - sx, Math.round(cropArea.w * scale)));
+      const sh = Math.max(1, Math.min(stitched.height - sy, Math.round(cropArea.h * scale)));
+      const out = document.createElement('canvas');
+      out.width = sw;
+      out.height = sh;
+      out.getContext('2d').drawImage(stitched, sx, sy, sw, sh, 0, 0, sw, sh);
+      return out;
     }
 
     async function executeAreaAction(act) {
       if (rect.w < 12 || rect.h < 12) return;
-      const finalRect = { ...rect };
+      const finalDocRect = { ...rect };
       const dpr = window.devicePixelRatio || 1;
       const vw = Math.max(1, window.innerWidth);
       const vh = Math.max(1, window.innerHeight);
-      cleanup();
+      const viewTop = toViewY(finalDocRect.y);
+      const viewBottom = viewTop + finalDocRect.h;
+      const fitsViewport = isRecord || (viewTop >= -1 && viewBottom <= vh + 1 && finalDocRect.h <= vh + 1);
+      const viewRect = {
+        x: finalDocRect.x,
+        y: Math.max(0, viewTop),
+        w: finalDocRect.w,
+        h: Math.max(1, Math.min(vh - Math.max(0, viewTop), finalDocRect.h))
+      };
 
+      cleanup();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
       if (act === 'record-area') {
         chrome.runtime.sendMessage({
           action: 'AREA_RECORD_SELECTED',
           areaCrop: {
-            x: Math.max(0, finalRect.x / vw),
-            y: Math.max(0, finalRect.y / vh),
-            w: Math.min(1, finalRect.w / vw),
-            h: Math.min(1, finalRect.h / vh)
+            x: Math.max(0, viewRect.x / vw),
+            y: Math.max(0, viewRect.y / vh),
+            w: Math.min(1, viewRect.w / vw),
+            h: Math.min(1, viewRect.h / vh)
           }
         });
         return;
       }
 
+      if (!fitsViewport) {
+        const res = await chrome.runtime.sendMessage({
+          action: 'AREA_SELECTED_LONG',
+          mode: act,
+          rect: finalDocRect
+        });
+        if ((act === 'copy' || act === 'download') && res && res.ok && res.slices) {
+          const canvas = await stitchAreaLongSlices(res);
+          if (act === 'copy') {
+            canvas.toBlob(async (blob) => {
+              try {
+                if (!blob) throw new Error('Encode failed');
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                showMiniToast('Copied long selected area to clipboard!');
+              } catch {
+                chrome.runtime.sendMessage({
+                  action: 'OPEN_DATA_URL_IN_EDITOR',
+                  dataUrl: canvas.toDataURL('image/png'),
+                  title: document.title || 'Selected Area Capture',
+                  url: location.href
+                });
+                showMiniToast('Clipboard blocked after scroll — opened in Editor.');
+              }
+            }, 'image/png');
+          } else {
+            chrome.runtime.sendMessage({
+              action: 'DOWNLOAD_DATA_URL',
+              dataUrl: canvas.toDataURL('image/png'),
+              ext: 'png',
+              meta: { title: document.title, url: location.href }
+            });
+            showMiniToast('Downloaded long selected area!');
+          }
+        }
+        return;
+      }
+
       if (act === 'edit') {
-        chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: 'edit', rect: finalRect, dpr, vw, vh });
+        chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: 'edit', rect: viewRect, dpr, vw, vh });
       } else if (act === 'copy' || act === 'download') {
-        const res = await chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: act, rect: finalRect, dpr, vw, vh });
+        const res = await chrome.runtime.sendMessage({ action: 'AREA_SELECTED', mode: act, rect: viewRect, dpr, vw, vh });
         if (res && res.ok && res.dataUrl) {
-          const canvas = await cropDataUrl(res.dataUrl, finalRect);
+          const canvas = await cropDataUrl(res.dataUrl, viewRect);
           if (act === 'copy') {
             canvas.toBlob(async (blob) => {
               try {
@@ -228,6 +513,15 @@
       } else if (e.key === 'Enter' && rect.w >= 12 && rect.h >= 12) {
         e.preventDefault();
         executeAreaAction(isRecord ? 'record-area' : 'edit');
+      } else if (!isRecord && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'PageDown' || e.key === 'PageUp')) {
+        if (mode || rect.w >= 4) {
+          e.preventDefault();
+          const dir = (e.key === 'ArrowDown' || e.key === 'PageDown') ? 1 : -1;
+          const step = (e.key === 'PageDown' || e.key === 'PageUp')
+            ? Math.round(window.innerHeight * 0.7)
+            : (e.shiftKey ? 280 : 120);
+          scrollAndExtend(dir, step);
+        }
       }
     }
 
@@ -268,11 +562,21 @@
         cleanup();
         return;
       }
+      if (act === 'scroll-up') {
+        scrollAndExtend(-1, Math.round(window.innerHeight * 0.45));
+        return;
+      }
+      if (act === 'scroll-down') {
+        scrollAndExtend(1, Math.round(window.innerHeight * 0.45));
+        return;
+      }
       executeAreaAction(act);
     });
 
     function cleanup() {
+      stopAutoScroll();
       overlay.removeEventListener('pointerdown', onPointerDown);
+      overlay.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('keydown', onKeyDown);
@@ -282,6 +586,7 @@
 
     areaCleanup = cleanup;
     overlay.addEventListener('pointerdown', onPointerDown);
+    overlay.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('keydown', onKeyDown);
